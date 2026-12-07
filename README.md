@@ -151,4 +151,7 @@ Not checked on real hardware yet:
 
 - `src/renderer/`: the WebGPU and WebGL2 renderers (one shared interface). `src/warp/`: the perspective maths. `src/surfaces/`: faces, shapes, slices and glued corners. `src/sim/`: the 3D virtual projector. `src/setups/`: saving and loading. `src/calibrate/`: camera auto-calibration. `src/generator/`: the random visuals. `src/audio/`: sound reaction. `src/sources/`: video, the test pattern and the demo. `src/ui/`: the screens. `tools/`: the small server plugin that links the phone camera to the laptop.
 - Every feature has a design spec and an implementation plan in `docs/superpowers/specs/` and `docs/superpowers/plans/` (the original idea trail is in `docs/notes/`).
+- `docs/prototypes/sim.html`: the first three.js box demo that started the simulator idea. Nothing loads it; open it straight in a browser.
+- The root keeps only what has to be there: the page entries (`index.html`, `simulator.html`, `camera.html`), the build config files, and the start scripts (the Desktop shortcut points at `start-hypermapping.bat`).
+- `media/` (git-ignored, on this computer only) holds the full-size `HYPERmapping Demo Video.mp4` (about 41 MB). The app uses the smaller copy in `public/demo/`.
 - `npm test` runs the tests; `npm run build` makes the production build.
