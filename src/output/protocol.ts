@@ -11,7 +11,7 @@ export type Msg =
   | { type: 'hello' } // output window -> editor: "send me everything you have"
   | { type: 'surfaces'; surfaces: Surface[] } // editor -> output: the whole face list
   | { type: 'layout'; surfaces: Surface[]; room?: RoomSettings } // simulator -> editor: "use this face layout" (and this box)
-  | { type: 'room'; settings: RoomSettings } // editor -> output: the box and where people stand
+  | { type: 'room'; settings: RoomSettings; check: boolean } // editor -> output: the box, where people stand, Check corners on or off
   | { type: 'pattern'; on: boolean } // editor -> others: show the test pattern even when a video is loaded
   | { type: 'looks'; states: Record<string, GeneratorState> } // editor -> output: state of each live look, by owner face id
   | { type: 'audio'; bass: number; treble: number; vol: number } // editor -> output: live sound levels, each 0..1
@@ -60,7 +60,7 @@ export function parseMsg(data: unknown): Msg | null {
     }
     case 'room': {
       const settings = parseRoomSettings(d.settings);
-      return settings ? { type: 'room', settings } : null;
+      return settings ? { type: 'room', settings, check: d.check === true } : null;
     }
     case 'pattern':
       return typeof d.on === 'boolean' ? { type: 'pattern', on: d.on } : null;

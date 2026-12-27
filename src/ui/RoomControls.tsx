@@ -42,12 +42,15 @@ interface Props {
   failed: boolean;
   /** The viewer cannot see this side from where they stand. */
   outOfSight: boolean;
+  /** The labelled lines are showing instead of the scene. */
+  check: boolean;
+  onCheck: (on: boolean) => void;
   onFace: (f: RoomFace) => void;
   onSettings: (s: RoomSettings) => void;
 }
 
 /** Which side of the box the selected face is, the box's size, and where people stand. */
-export function RoomControls({ face, settings, loading, failed, outOfSight, onFace, onSettings }: Props) {
+export function RoomControls({ face, settings, loading, failed, outOfSight, check, onCheck, onFace, onSettings }: Props) {
   const { box, viewer } = settings;
   const setBox = (patch: Partial<RoomSettings['box']>) => onSettings({ ...settings, box: { ...box, ...patch } });
   const setViewer = (patch: Partial<RoomSettings['viewer']>) => onSettings({ ...settings, viewer: { ...viewer, ...patch } });
@@ -70,6 +73,13 @@ export function RoomControls({ face, settings, loading, failed, outOfSight, onFa
           onClick={() => onFace({ ...face, turn: ((face.turn + 1) % 4) as RoomFace['turn'] })}
         >
           Turn
+        </button>
+        <button
+          aria-pressed={check}
+          className={`min-h-11 rounded-lg px-4 text-xs ${check ? 'bg-cyan-500 font-medium text-black' : 'bg-zinc-700'}`}
+          onClick={() => onCheck(!check)}
+        >
+          Check corners
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-3">

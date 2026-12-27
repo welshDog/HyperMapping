@@ -66,6 +66,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
     let force = false; // the Editor's Test pattern button
     let surfaces: Surface[] = [];
     let drawn: Surface[] = surfaces; // `surfaces` as the renderer must draw them
+    let checkCorners = false; // the Editor's Check corners button
     let shownRooms = ''; // which faces were pointed at the room picture
     const room = createRoomHost(() => apply());
     let looks: LookStates = Object.create(null);
@@ -112,7 +113,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         sent.clear();
         fallback.clear();
         pool.setActive(new Set());
-        room.update([], roomRef.current ?? DEFAULT_ROOM);
+        room.update([], roomRef.current ?? DEFAULT_ROOM, checkCorners);
         setDrawn(surfaces);
         renderer.setVideo(uniformVideo());
         return;
@@ -136,7 +137,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         }
       }
       const video = handleRef.current;
-      room.update(force && pattern ? [] : roomFaces(surfaces), roomRef.current ?? DEFAULT_ROOM);
+      room.update(force && pattern ? [] : roomFaces(surfaces), roomRef.current ?? DEFAULT_ROOM, checkCorners);
       const resolved = resolveFaceSources(surfaces, {
         patternForce: force,
         hasVideo: video !== null,
@@ -188,6 +189,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         emit(true); // same task as `apply`, so no frame is drawn in between
       } else if (msg.type === 'room') {
         roomRef.current = msg.settings;
+        checkCorners = msg.check;
         apply();
       } else if (msg.type === 'pattern') {
         force = msg.on;

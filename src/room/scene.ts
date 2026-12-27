@@ -4,9 +4,11 @@ import { toColumnMajor } from '../sim/math';
 import type { RoomFace } from '../surfaces/types';
 import { ATLAS_SIZE, OVERSCAN, SLOT_SIZE } from './atlas';
 import { buildCheckCorners } from './check-corners';
+import type { RoomContent } from './content';
 import type { RoomView } from './host';
+import { buildLittleUniverse } from './little-universe';
 import type { RoomSettings } from './settings';
-import { windowCamera } from './window';
+import { pinCorners, windowCamera } from './window';
 
 /** 30 pictures a second: 60 and 120 Hz screens skip the frames in between. */
 const MIN_GAP_MS = 30;
@@ -21,13 +23,17 @@ export function createRoomView(): RoomView {
   gl.setSize(ATLAS_SIZE, ATLAS_SIZE, false);
   gl.setClearColor(0x000000, 1);
   gl.autoClear = false;
+  gl.localClippingEnabled = true;
 
   const scene = new THREE.Scene();
   const camera = new THREE.Camera();
   camera.matrixAutoUpdate = false;
   let faces: RoomFace[] = [];
   let settings: RoomSettings | null = null;
-  let content: ReturnType<typeof buildCheckCorners> | null = null;
+  let content: RoomContent | null = null;
+  /** The side being drawn: what is behind it is on the positive side. */
+  const glass = new THREE.Plane();
+  const glassPoints = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
   let builtFor = '';
   let lastDraw = -Infinity;
   let raf: number | null = null;
@@ -48,6 +54,8 @@ export function createRoomView(): RoomView {
       const y = ATLAS_SIZE - (Math.floor(slot / 2) + 1) * SLOT_SIZE; // slots count from the top, GL from the bottom
       gl.setViewport(x, y, SLOT_SIZE, SLOT_SIZE);
       gl.setScissor(x, y, SLOT_SIZE, SLOT_SIZE);
+      pinCorners(settings!.box, face).slice(0, 3).forEach((p, i) => glassPoints[i].fromArray(p));
+      glass.setFromCoplanarPoints(...glassPoints); // tl, tr, br: clockwise from outside, so it faces inwards
       camera.matrix.fromArray(toColumnMajor(cam.view)).invert();
       camera.matrixWorldNeedsUpdate = true;
       camera.projectionMatrix.fromArray(toColumnMajor(cam.proj));
@@ -87,18 +95,18 @@ export function createRoomView(): RoomView {
 
   return {
     canvas,
-    update(nextFaces, nextSettings) {
+    update(nextFaces, nextSettings, check) {
       if (disposed) return;
       const wasIdle = faces.length === 0;
       faces = nextFaces.map((f) => ({ ...f }));
       settings = nextSettings;
-      const key = JSON.stringify(nextSettings.box);
+      const key = JSON.stringify([nextSettings, check]);
       if (faces.length > 0 && key !== builtFor) {
         if (content) {
           scene.remove(content.group);
           content.dispose();
         }
-        content = buildCheckCorners(nextSettings);
+        content = check ? buildCheckCorners(nextSettings, glass) : buildLittleUniverse(nextSettings);
         scene.add(content.group);
         builtFor = key;
       }

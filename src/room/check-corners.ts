@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { boxFaces } from '../sim/box';
 import { ROOM_SIDES } from '../surfaces/types';
+import type { RoomContent } from './content';
 import type { RoomSettings } from './settings';
 
 /** One colour per box corner, so the same corner has the same dot on every side that shares it. */
@@ -25,9 +26,10 @@ const v3 = (p: readonly number[]) => new THREE.Vector3(p[0], p[1], p[2]);
 /**
  * The Check corners picture: side names and coloured corner dots on the glass, the box's outline, and a long
  * grid tunnel, a cube and a ring with a moving ball INSIDE. When sides, turns and pins are right, every line
- * carries on across the box's edges.
+ * carries on across the box's edges. `glass` is the side being drawn: the grid is cut off there, or its near
+ * wall would hang between the viewer and the box.
  */
-export function buildCheckCorners({ box }: RoomSettings): { group: THREE.Group; tick(t: number): void; dispose(): void } {
+export function buildCheckCorners({ box }: RoomSettings, glass: THREE.Plane): RoomContent {
   const group = new THREE.Group();
   const trash: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(x: T): T => {
@@ -36,11 +38,11 @@ export function buildCheckCorners({ box }: RoomSettings): { group: THREE.Group; 
   };
   const size = Math.min(box.width, box.height, box.depth);
   const mid = box.height / 2;
-  const lines = (points: THREE.Vector3[], colour: number, opacity = 1) =>
+  const lines = (points: THREE.Vector3[], colour: number, opacity = 1, cut = false) =>
     group.add(
       new THREE.LineSegments(
         keep(new THREE.BufferGeometry().setFromPoints(points)),
-        keep(new THREE.LineBasicMaterial({ color: colour, transparent: opacity < 1, opacity })),
+        keep(new THREE.LineBasicMaterial({ color: colour, transparent: opacity < 1, opacity, clippingPlanes: cut ? [glass] : null })),
       ),
     );
 
@@ -94,7 +96,7 @@ export function buildCheckCorners({ box }: RoomSettings): { group: THREE.Group; 
       grid.push(new THREE.Vector3(s, mid - R, a), new THREE.Vector3(s, mid + R, a), new THREE.Vector3(s, mid + a, -R), new THREE.Vector3(s, mid + a, R));
     }
   }
-  lines(grid, 0x5b6cff, 0.55);
+  lines(grid, 0x5b6cff, 0.55, true);
 
   const cube = new THREE.LineSegments(
     keep(new THREE.EdgesGeometry(keep(new THREE.BoxGeometry(size * 0.35, size * 0.35, size * 0.35)))),

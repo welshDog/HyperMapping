@@ -61,6 +61,8 @@ export function Editor() {
   const roomHostRef = useRef<RoomHost | null>(null);
   const [roomSettings, setRoomState] = useState<RoomSettings>(() => loadRoomSettings(store));
   const roomSettingsRef = useRef(roomSettings);
+  const [roomCheck, setRoomCheck] = useState(false);
+  const roomCheckRef = useRef(false);
   const [mode, setMode] = useState<'edit' | 'play'>('edit');
   const [sliceMode, setSliceMode] = useState(false);
   const [setupsOpen, setSetupsOpen] = useState(false);
@@ -126,11 +128,17 @@ export function Editor() {
       roomSettingsRef.current = next;
       setRoomState(next);
       saveRoomSettings(store, next);
-      channelRef.current?.postMessage({ type: 'room', settings: next });
+      channelRef.current?.postMessage({ type: 'room', settings: next, check: roomCheckRef.current });
       applySourcesRef.current();
     },
     [store],
   );
+  const changeRoomCheck = (on: boolean) => {
+    roomCheckRef.current = on;
+    setRoomCheck(on);
+    channelRef.current?.postMessage({ type: 'room', settings: roomSettingsRef.current, check: on });
+    applySourcesRef.current();
+  };
 
   /** What the faces can show right now (the Test pattern button overrides every face). */
   const resolveContext = useCallback(
@@ -153,7 +161,7 @@ export function Editor() {
     const pattern = patternRef.current;
     const video = videoRef.current;
     const forced = patternForceRef.current && pattern !== null;
-    roomHostRef.current?.update(forced ? [] : roomFaces(surfacesRef.current), roomSettingsRef.current);
+    roomHostRef.current?.update(forced ? [] : roomFaces(surfacesRef.current), roomSettingsRef.current, roomCheckRef.current);
     const resolved = resolveFaceSources(surfacesRef.current, resolveContext());
     pool.setActive(visibleLookOwners(resolved));
     const videos = new Map<string, Picture | null>();
@@ -242,7 +250,7 @@ export function Editor() {
       }
       if (msg?.type !== 'hello') return;
       // A new output window asked for everything we have.
-      ch.postMessage({ type: 'room', settings: roomSettingsRef.current });
+      ch.postMessage({ type: 'room', settings: roomSettingsRef.current, check: roomCheckRef.current });
       ch.postMessage({ type: 'surfaces', surfaces: surfacesRef.current });
       ch.postMessage({ type: 'pattern', on: patternForceRef.current });
       ch.postMessage({ type: 'looks', states: looksRef.current });
@@ -250,7 +258,7 @@ export function Editor() {
     };
     // An output window that was already open (e.g. this editor was reloaded) never sends
     // a new hello, so push our state once now.
-    ch.postMessage({ type: 'room', settings: roomSettingsRef.current });
+    ch.postMessage({ type: 'room', settings: roomSettingsRef.current, check: roomCheckRef.current });
     ch.postMessage({ type: 'surfaces', surfaces: surfacesRef.current });
     ch.postMessage({ type: 'pattern', on: patternForceRef.current });
     ch.postMessage({ type: 'looks', states: looksRef.current });
@@ -596,6 +604,8 @@ export function Editor() {
               loading={roomHostRef.current?.loading ?? false}
               failed={roomHostRef.current?.failed ?? false}
               outOfSight={!windowCamera(roomSettings, selectedFace.room).visible}
+              check={roomCheck}
+              onCheck={changeRoomCheck}
               onFace={onRoomFace}
               onSettings={changeRoom}
             />
