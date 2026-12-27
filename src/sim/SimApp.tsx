@@ -122,6 +122,13 @@ export function SimApp() {
     sceneRef.current?.setLayout(box, projector);
   }, [box, projector, outCanvas]);
 
+  /** The main app owns the box: this only presses its button. */
+  const openBox = () => {
+    const ch = new BroadcastChannel(CHANNEL);
+    ch.postMessage({ type: 'openBox' });
+    ch.close();
+  };
+
   const sendToApp = () => {
     if (!solvedSurfaces.length) return;
     const ch = new BroadcastChannel(CHANNEL);
@@ -169,6 +176,9 @@ export function SimApp() {
           onClick={() => sceneRef.current?.standAt(roomRef.current ?? roomFromSim(box, projector), box)}
         >
           Stand here
+        </button>
+        <button className="mb-3 ml-2 rounded-lg bg-zinc-700 px-3 py-2 text-sm" onClick={openBox}>
+          Open / close the box
         </button>
         <p className="mb-1 text-xs text-zinc-400">
           Showing: <span className="text-white">{mode === 'solved' ? 'computed layout' : "the main app's layout"}</span>

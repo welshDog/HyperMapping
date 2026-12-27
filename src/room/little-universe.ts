@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { boxFaces } from '../sim/box';
 import type { V3 } from '../sim/math';
 import type { RoomContent } from './content';
 import type { RoomSettings } from './settings';
+import { buildShell } from './shell';
+import { ease, stages } from './show';
 import { boxCentre, boxUnit, DRAGON_SCALE, dragonAt, dragonGirth, eyeFrame, farPoint, LAP_S, seeded } from './universe';
 
 /**
@@ -33,7 +34,7 @@ const SOLID_VERT = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * p;
   }`;
 const SOLID_FRAG = /* glsl */ `
-  uniform vec3 core; uniform vec3 rim; uniform float unit;
+  uniform vec3 core; uniform vec3 rim; uniform float unit; uniform float power;
   varying vec3 vP; varying vec3 vTint; varying float vGlow;
   void main() {
     vec3 n = normalize(cross(dFdx(vP), dFdy(vP)));
@@ -41,9 +42,9 @@ const SOLID_FRAG = /* glsl */ `
     if (dot(n, v) < 0.0) n = -n;
     vec3 toCore = core - vP;
     float near = 1.0 / (1.0 + dot(toCore, toCore) / (unit * unit) * 3.0);
-    float lit = max(dot(n, normalize(toCore)), 0.0) * near * 1.6 + max(n.y, 0.0) * 0.18 + 0.14;
+    float lit = max(dot(n, normalize(toCore)), 0.0) * near * 1.6 * power + max(n.y, 0.0) * 0.18 + 0.14;
     float edge = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-    gl_FragColor = vec4(vTint * (lit + vGlow) + rim * edge * 0.6, 1.0);
+    gl_FragColor = vec4(vTint * (lit + vGlow) + rim * edge * (0.2 + 0.4 * power), 1.0);
     #include <colorspace_fragment>
   }`;
 
@@ -316,13 +317,15 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
   const up = vec(frame.up);
   const rnd = seeded(20261227);
 
+  /** How brightly the core shines, 0 to 1. */
+  const power = { value: 1 };
   const solid = (rim: number) =>
     keep(
       new THREE.ShaderMaterial({
         vertexShader: SOLID_VERT,
         fragmentShader: SOLID_FRAG,
         side: THREE.DoubleSide,
-        uniforms: { core: { value: centre }, unit: { value: unit }, rim: { value: new THREE.Color(rim) } },
+        uniforms: { core: { value: centre }, unit: { value: unit }, power, rim: { value: new THREE.Color(rim) } },
       }),
     );
   const time = { value: 0 };
@@ -346,15 +349,10 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
   };
   const cool = solid(0x3b82f6);
 
-  // --- The box's own edges, so the eye can judge how deep it is.
-  const edges = new Map<string, THREE.BufferGeometry>();
-  for (const f of boxFaces({ ...settings.box, yawDeg: 0 }))
-    f.corners.forEach((a, i) => {
-      const b = f.corners[(i + 1) % 4];
-      const key = [a, b].map((p) => p.map((n) => n.toFixed(5)).join()).sort().join('|');
-      if (!edges.has(key)) edges.set(key, rod(vec(a), vec(b), unit * 0.004, CYAN, 0.55));
-    });
-  mesh(join([...edges.values()]), cool);
+  // --- The closed box's tiles, and its glowing edges.
+  const shell = keep(buildShell(settings));
+  const outside = new THREE.Group(); // the shell shows when everything else is still hidden
+  outside.add(shell.group, group);
 
   // --- Deep space: all behind the box, seen through it.
   const far = (x: number, y: number, depth: number) => vec(farPoint(frame, x, y, depth));
@@ -448,11 +446,7 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
   // --- The dragon.
   const skin = solid(0xff7a3c);
   const body = mesh(dragonBody(), skin);
-  const part = (geo: THREE.BufferGeometry) => {
-    const m = mesh(geo, skin);
-    m.scale.setScalar(unit * DRAGON_SCALE);
-    return m;
-  };
+  const part = (geo: THREE.BufferGeometry) => mesh(geo, skin);
   const head = part(dragonHead());
   const wings = [part(dragonWing(1)), part(dragonWing(-1))];
   const legs = [part(dragonLegs()), part(dragonLegs())];
@@ -462,15 +456,20 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
   const basis = new THREE.Matrix4();
   const UP = new THREE.Vector3(0, 1, 0);
 
-  const placeOn = (m: THREE.Object3D, ring: number, roll = 0) => {
+  const placeOn = (m: THREE.Object3D, ring: number, grown: number, roll = 0) => {
+    m.visible = grown > 0;
+    m.scale.setScalar(unit * DRAGON_SCALE * grown);
     const s = spine[ring];
     m.position.copy(s.p);
     m.quaternion.setFromRotationMatrix(basis.makeBasis(s.side, s.up, s.ahead));
     if (roll) m.rotateZ(roll);
   };
 
-  const moveDragon = (t: number) => {
-    spine.forEach((s, i) => s.p.fromArray(dragonAt(settings, t, i / RINGS)));
+  /** `out`: 0 while it is still light inside the core, 1 when it has unwound, head first. */
+  const moveDragon = (t: number, out: number) => {
+    const come = (u: number) => ease((out - u * 0.55) / 0.45);
+    // Straight from the core to its place: both are inside the box's outline, so all the way between is too.
+    spine.forEach((s, i) => s.p.fromArray(dragonAt(settings, t, i / RINGS)).lerp(centre, 1 - come(i / RINGS)));
     spine.forEach((s, i) => {
       s.ahead.copy(spine[Math.max(0, i - 1)].p).sub(spine[Math.min(RINGS, i + 1)].p).normalize();
       s.side.crossVectors(UP, s.ahead).normalize();
@@ -479,7 +478,7 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
     // A ripple down the body, added after the directions so the head stays steady.
     spine.forEach((s, i) => {
       const u = i / RINGS;
-      s.p.addScaledVector(s.side, Math.sin(u * 16 - t * 2.6) * 0.012 * unit * Math.min(1, u * 3));
+      s.p.addScaledVector(s.side, Math.sin(u * 16 - t * 2.6) * 0.012 * unit * Math.min(1, u * 3) * come(u));
     });
     const pos = body.geometry.attributes.position as THREE.BufferAttribute;
     const a = pos.array as Float32Array;
@@ -490,7 +489,7 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
       a[k++] = p.z + side.z * x + upward.z * y;
     };
     spine.forEach((s, i) => {
-      const r = dragonGirth(i / RINGS) * unit;
+      const r = dragonGirth(i / RINGS) * unit * come(i / RINGS);
       for (let j = 0; j < AROUND; j++) {
         const angle = (j / AROUND) * 2 * Math.PI;
         put(s.p, s.side, Math.cos(angle) * r, s.up, Math.sin(angle) * r);
@@ -500,32 +499,41 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
       const at = 2 + i * 2;
       const s = spine[at];
       const next = spine[at + 1];
-      const r = dragonGirth(at / RINGS) * unit;
+      const grown = come(at / RINGS);
+      const r = dragonGirth(at / RINGS) * unit * grown;
       put(s.p, s.side, 0, s.up, r * 0.9);
       put(next.p, next.side, 0, next.up, r * 0.9);
-      put(next.p, next.side, 0, next.up, r * 0.9 + unit * (0.008 + r / unit * 0.55));
+      put(next.p, next.side, 0, next.up, r * 0.9 + unit * 0.008 * grown + r * 0.55);
     }
     pos.needsUpdate = true;
-    placeOn(head, 0);
+    placeOn(head, 0, come(0));
     const flap = 0.25 + Math.sin(t * 3.2) * 0.5;
-    placeOn(wings[0], 18, flap);
-    placeOn(wings[1], 18, -flap);
-    placeOn(legs[0], 14);
-    placeOn(legs[1], 30);
-    placeOn(tail, RINGS);
+    placeOn(wings[0], 18, come(18 / RINGS), flap);
+    placeOn(wings[1], 18, come(18 / RINGS), -flap);
+    placeOn(legs[0], 14, come(14 / RINGS));
+    placeOn(legs[1], 30, come(0.5));
+    placeOn(tail, RINGS, come(1));
   };
 
   return {
-    group,
-    tick(t) {
-      // Kept small for the graphics chip. sin(1.7 t) repeats exactly after this long, so the stars never skip.
-      time.value = t % ((2 * Math.PI * 100) / 1.7);
+    group: outside,
+    tick(t, open) {
+      const { race, tiles, core, dragon } = stages(open);
+      // Kept small for the graphics chip. Every slow wave in the shaders runs at a multiple of 0.1, so they all
+      // come round together after this long and nothing skips.
+      time.value = t % (20 * Math.PI);
+      shell.tick(time.value, race, tiles);
+      group.visible = tiles > 0; // shut: nothing can be seen, so nothing is drawn
+      if (!group.visible) return;
+      power.value = core;
+      const lit = 0.12 + 0.88 * core;
       const beat = 1 + 0.05 * Math.sin(t * 1.9);
-      heart.scale.setScalar(unit * 0.062 * beat);
+      heart.scale.setScalar(unit * 0.062 * beat * lit);
       heart.rotation.set(t * 0.21, t * 0.33, 0);
-      cage.scale.setScalar(unit * 0.105);
+      cage.scale.setScalar(unit * 0.105 * lit);
       cage.rotation.set(-t * 0.13, t * 0.19, t * 0.07);
-      halo.scale.setScalar(unit * 0.34 * beat);
+      halo.scale.setScalar(unit * 0.34 * beat * core + 1e-6);
+      hoops.forEach((h) => h.scale.setScalar(lit));
       hoops[0].rotation.set(1.2 + Math.sin(t * 0.23) * 0.4, t * 0.31, 0);
       hoops[1].rotation.set(t * 0.27, 0.6, Math.cos(t * 0.19) * 0.5);
       const { width, height, depth } = settings.box;
@@ -544,7 +552,8 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
         m.rotation.y = t * 0.08 + phase;
       });
       world.rotation.y = t * 0.03;
-      moveDragon(t);
+      body.visible = dragon > 0;
+      moveDragon(t, dragon);
     },
     dispose: () => trash.forEach((x) => x.dispose()),
   };

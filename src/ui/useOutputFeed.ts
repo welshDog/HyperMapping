@@ -11,6 +11,7 @@ import type { Picture } from '../renderer/live-canvas';
 import { roomFaces, surfacesForRenderer } from '../room/atlas';
 import { createRoomHost } from '../room/host';
 import { DEFAULT_ROOM, type RoomSettings } from '../room/settings';
+import { CLOSED, type RoomShow } from '../room/show';
 import { createPatternSource, type PatternSource } from '../sources/pattern';
 import { resolveFaceSources, visibleLookOwners } from '../sources/resolve';
 import { createVideoFromBlob, type VideoHandle } from '../sources/video';
@@ -66,7 +67,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
     let force = false; // the Editor's Test pattern button
     let surfaces: Surface[] = [];
     let drawn: Surface[] = surfaces; // `surfaces` as the renderer must draw them
-    let checkCorners = false; // the Editor's Check corners button
+    let show: RoomShow = CLOSED; // what the Editor says the box is doing
     let shownRooms = ''; // which faces were pointed at the room picture
     const room = createRoomHost(() => apply());
     let looks: LookStates = Object.create(null);
@@ -113,7 +114,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         sent.clear();
         fallback.clear();
         pool.setActive(new Set());
-        room.update([], roomRef.current ?? DEFAULT_ROOM, checkCorners);
+        room.update([], roomRef.current ?? DEFAULT_ROOM, show);
         setDrawn(surfaces);
         renderer.setVideo(uniformVideo());
         return;
@@ -137,7 +138,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         }
       }
       const video = handleRef.current;
-      room.update(force && pattern ? [] : roomFaces(surfaces), roomRef.current ?? DEFAULT_ROOM, checkCorners);
+      room.update(force && pattern ? [] : roomFaces(surfaces), roomRef.current ?? DEFAULT_ROOM, show);
       const resolved = resolveFaceSources(surfaces, {
         patternForce: force,
         hasVideo: video !== null,
@@ -189,7 +190,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         emit(true); // same task as `apply`, so no frame is drawn in between
       } else if (msg.type === 'room') {
         roomRef.current = msg.settings;
-        checkCorners = msg.check;
+        show = msg.show;
         apply();
       } else if (msg.type === 'pattern') {
         force = msg.on;

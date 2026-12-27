@@ -61,9 +61,11 @@ describe('room settings on the wire and in setups', () => {
     return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
   };
   it('validates the messages', () => {
-    expect(parseMsg({ type: 'room', settings: DEFAULT_ROOM, check: true })).toEqual({ type: 'room', settings: DEFAULT_ROOM, check: true });
-    expect(parseMsg({ type: 'room', settings: DEFAULT_ROOM, check: 'yes' })).toEqual({ type: 'room', settings: DEFAULT_ROOM, check: false });
-    expect(parseMsg({ type: 'room', settings: {} })).toBeNull();
+    const show = { check: true, open: true, at: 5, from: 0.5 };
+    expect(parseMsg({ type: 'room', settings: DEFAULT_ROOM, show })).toEqual({ type: 'room', settings: DEFAULT_ROOM, show });
+    expect(parseMsg({ type: 'room', settings: DEFAULT_ROOM, show: { ...show, from: 7 } })).toBeNull();
+    expect(parseMsg({ type: 'room', settings: {}, show })).toBeNull();
+    expect(parseMsg({ type: 'openBox', x: 1 })).toEqual({ type: 'openBox' });
     expect(parseMsg({ type: 'layout', surfaces: [face('a')], room: DEFAULT_ROOM })).toEqual({ type: 'layout', surfaces: [face('a')], room: DEFAULT_ROOM });
     expect(parseMsg({ type: 'layout', surfaces: [face('a')], room: 'x' })).toEqual({ type: 'layout', surfaces: [face('a')] });
   });

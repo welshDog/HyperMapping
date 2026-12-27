@@ -1,11 +1,12 @@
 import type { RoomFace } from '../surfaces/types';
 import type { RoomSettings } from './settings';
+import type { RoomShow } from './show';
 
 /** The three.js side (see scene.ts), loaded only when a face first shows the room. */
 export interface RoomView {
   canvas: HTMLCanvasElement;
-  /** What to draw from the next frame on; no faces: stop drawing. `check`: the Check corners lines, not the scene. */
-  update(faces: RoomFace[], settings: RoomSettings, check: boolean): void;
+  /** What to draw from the next frame on; no faces: stop drawing. */
+  update(faces: RoomFace[], settings: RoomSettings, show: RoomShow): void;
   dispose(): void;
 }
 
@@ -15,7 +16,7 @@ export interface RoomHost {
   /** The 3D code is on its way (it can take several seconds on a busy computer). */
   readonly loading: boolean;
   readonly failed: boolean;
-  update(faces: RoomFace[], settings: RoomSettings, check: boolean): void;
+  update(faces: RoomFace[], settings: RoomSettings, show: RoomShow): void;
   dispose(): void;
 }
 
@@ -30,7 +31,7 @@ export function createRoomHost(onChange: () => void, load: () => Promise<RoomVie
   let loading = false;
   let failed = false;
   let disposed = false;
-  let latest: { faces: RoomFace[]; settings: RoomSettings; check: boolean } | null = null;
+  let latest: { faces: RoomFace[]; settings: RoomSettings; show: RoomShow } | null = null;
 
   const start = async () => {
     loading = true;
@@ -41,7 +42,7 @@ export function createRoomHost(onChange: () => void, load: () => Promise<RoomVie
         return;
       }
       view = v;
-      if (latest) v.update(latest.faces, latest.settings, latest.check);
+      if (latest) v.update(latest.faces, latest.settings, latest.show);
     } catch (e) {
       failed = true;
       console.warn('[hypermapping] the room could not start', e);
@@ -58,10 +59,10 @@ export function createRoomHost(onChange: () => void, load: () => Promise<RoomVie
     get failed() {
       return failed;
     },
-    update(faces, settings, check) {
+    update(faces, settings, show) {
       if (disposed) return;
-      latest = { faces, settings, check };
-      if (view) view.update(faces, settings, check);
+      latest = { faces, settings, show };
+      if (view) view.update(faces, settings, show);
       else if (faces.length > 0 && !loading && !failed) void start();
     },
     dispose() {

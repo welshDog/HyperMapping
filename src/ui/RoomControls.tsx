@@ -42,6 +42,9 @@ interface Props {
   failed: boolean;
   /** The viewer cannot see this side from where they stand. */
   outOfSight: boolean;
+  /** The box is open or opening. */
+  open: boolean;
+  onOpen: () => void;
   /** The labelled lines are showing instead of the scene. */
   check: boolean;
   onCheck: (on: boolean) => void;
@@ -50,12 +53,20 @@ interface Props {
 }
 
 /** Which side of the box the selected face is, the box's size, and where people stand. */
-export function RoomControls({ face, settings, loading, failed, outOfSight, check, onCheck, onFace, onSettings }: Props) {
+export function RoomControls({ face, settings, loading, failed, outOfSight, open, onOpen, check, onCheck, onFace, onSettings }: Props) {
   const { box, viewer } = settings;
   const setBox = (patch: Partial<RoomSettings['box']>) => onSettings({ ...settings, box: { ...box, ...patch } });
   const setViewer = (patch: Partial<RoomSettings['viewer']>) => onSettings({ ...settings, viewer: { ...viewer, ...patch } });
   return (
     <div className="flex w-full flex-col gap-2">
+      <button
+        className="min-h-14 self-start rounded-xl bg-gradient-to-r from-cyan-400 to-violet-500 px-8 text-base font-bold text-black disabled:opacity-40"
+        disabled={check || failed}
+        title="Or press the O key (it works in Play mode too)"
+        onClick={onOpen}
+      >
+        {open ? 'CLOSE THE BOX' : 'OPEN THE BOX'}
+      </button>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-zinc-400">This face is</span>
         {ROOM_SIDES.map((side) => (

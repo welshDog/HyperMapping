@@ -8,6 +8,7 @@ import type { RoomContent } from './content';
 import type { RoomView } from './host';
 import { buildLittleUniverse } from './little-universe';
 import type { RoomSettings } from './settings';
+import { CLOSED, openness } from './show';
 import { pinCorners, windowCamera } from './window';
 
 /** 30 pictures a second: 60 and 120 Hz screens skip the frames in between. */
@@ -30,6 +31,7 @@ export function createRoomView(): RoomView {
   camera.matrixAutoUpdate = false;
   let faces: RoomFace[] = [];
   let settings: RoomSettings | null = null;
+  let show = CLOSED;
   let content: RoomContent | null = null;
   /** The side being drawn: what is behind it is on the positive side. */
   const glass = new THREE.Plane();
@@ -43,7 +45,8 @@ export function createRoomView(): RoomView {
   const draw = () => {
     if (!settings || !content) return;
     // From the shared clock, so every window shows the same moment.
-    content.tick((Date.now() / 1000) % 100000);
+    const now = Date.now();
+    content.tick((now / 1000) % 100000, openness(show, now));
     gl.setScissorTest(false);
     gl.clear();
     gl.setScissorTest(true);
@@ -95,18 +98,19 @@ export function createRoomView(): RoomView {
 
   return {
     canvas,
-    update(nextFaces, nextSettings, check) {
+    update(nextFaces, nextSettings, nextShow) {
       if (disposed) return;
       const wasIdle = faces.length === 0;
       faces = nextFaces.map((f) => ({ ...f }));
       settings = nextSettings;
-      const key = JSON.stringify([nextSettings, check]);
+      show = nextShow;
+      const key = JSON.stringify([nextSettings, show.check]);
       if (faces.length > 0 && key !== builtFor) {
         if (content) {
           scene.remove(content.group);
           content.dispose();
         }
-        content = check ? buildCheckCorners(nextSettings, glass) : buildLittleUniverse(nextSettings);
+        content = show.check ? buildCheckCorners(nextSettings, glass) : buildLittleUniverse(nextSettings);
         scene.add(content.group);
         builtFor = key;
       }
