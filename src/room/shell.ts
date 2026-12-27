@@ -27,7 +27,7 @@ const TILE_VERT = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;
 const TILE_FRAG = /* glsl */ `
-  uniform float time; uniform float race; uniform float unit;
+  uniform float time; uniform float race; uniform float unit; uniform float bass;
   varying vec2 vAt; varying vec3 vHome; varying float vGo;
   void main() {
     float d = max(abs(vAt.x), abs(vAt.y));
@@ -36,7 +36,7 @@ const TILE_FRAG = /* glsl */ `
     vec3 h = vHome / unit * 3.0;
     float patches = 0.5 + 0.5 * sin(h.x * 1.7 + time * 0.5) * sin(h.y * 1.9 - time * 0.4) * cos(h.z * 1.5 + time * 0.3);
     float breath = 0.65 + 0.35 * sin(time * 1.1);
-    float power = mix(patches * patches * breath * 0.55, 0.9, race);
+    float power = mix(patches * patches * breath * 0.55 + bass * (0.1 + 0.4 * patches), 0.9, race);
     vec3 tint = mix(vec3(0.03, 0.62, 0.9), vec3(0.42, 0.16, 0.95), patches);
     gl_FragColor = vec4(vec3(0.0025, 0.003, 0.008) + tint * crack * power * (1.0 - 0.5 * vGo), 1.0);
     #include <colorspace_fragment>
@@ -47,13 +47,13 @@ const EDGE_VERT = /* glsl */ `
   varying float vRun;
   void main() { vRun = run; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
 const EDGE_FRAG = /* glsl */ `
-  uniform float time; uniform float race;
+  uniform float time; uniform float race; uniform float bass;
   varying float vRun;
   void main() {
     float front = race * 1.25;
     float done = smoothstep(vRun - 0.02, vRun + 0.06, front) * step(0.001, race);
     float head = exp(-pow((vRun - front) * 9.0, 2.0)) * step(0.001, race) * (1.0 - smoothstep(0.85, 1.0, race));
-    float idle = 0.1 + 0.05 * sin(time * 1.1);
+    float idle = 0.1 + 0.05 * sin(time * 1.1) + 0.15 * bass;
     vec3 cyan = vec3(0.016, 0.65, 0.85);
     gl_FragColor = vec4(cyan * mix(idle, 0.75, done) + vec3(0.7, 0.95, 1.0) * head, 1.0);
     #include <colorspace_fragment>
@@ -63,8 +63,8 @@ const vec = (p: readonly number[]) => new THREE.Vector3(p[0], p[1], p[2]);
 
 export interface Shell {
   group: THREE.Group;
-  /** `race` and `tiles` run 0 to 1 (see `stages`). */
-  tick(time: number, race: number, tiles: number): void;
+  /** `race` and `tiles` run 0 to 1 (see `stages`). `bass`: something inside is thumping. */
+  tick(time: number, race: number, tiles: number, bass: number): void;
   dispose(): void;
 }
 
@@ -73,7 +73,7 @@ export function buildShell(settings: RoomSettings): Shell {
   const unit = boxUnit(settings);
   const eye = vec(viewerEye(settings));
   const sides = boxFaces({ ...settings.box, yawDeg: 0 });
-  const uniforms = { time: { value: 0 }, race: { value: 0 }, tiles: { value: 0 }, unit: { value: unit } };
+  const uniforms = { time: { value: 0 }, race: { value: 0 }, tiles: { value: 0 }, bass: { value: 0 }, unit: { value: unit } };
   const rnd = seeded(88);
 
   // The box corner nearest the viewer: the light ends there, and the breaking starts there.
@@ -176,10 +176,11 @@ export function buildShell(settings: RoomSettings): Shell {
 
   return {
     group,
-    tick(time, race, tiles) {
+    tick(time, race, tiles, bass) {
       uniforms.time.value = time;
       uniforms.race.value = race;
       uniforms.tiles.value = tiles;
+      uniforms.bass.value = bass;
       tileMesh.visible = tiles < 1;
     },
     dispose() {

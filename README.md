@@ -109,6 +109,26 @@ Each face can show its own thing. Pick a face tab, then use the **Source** row u
 - Setups, Export/Import and the remembered layout keep each face's source and look. The Output window and the simulator should show the same per-face picture as the Editor (not yet checked on real devices, see below).
 - With 3 or 4 looks running, each look is drawn smaller (640x360 instead of 960x540) so four stay smooth; you may notice slightly softer visuals.
 
+## The box opens up (Room)
+
+Makes a real box look see-through, with a little universe and a Welsh dragon inside. Each side becomes a window into one 3D world, drawn for where people stand.
+
+**Try it without a projector:** open the app and the simulator side by side. In the simulator tick **Put the room in the box**, then press **Solve**, **Send to app**, **Stand here** and **Open / close the box**.
+
+**On a real box:**
+
+1. Map the box's faces as usual (by hand, with the simulator or with Calibrate).
+2. For each face choose **Room** in the Source row, then say which side it is: **Front, Right, Left, Top or Back**. At most 4 faces, quads only.
+3. Type the box's size, and where people stand: how far from the box's middle, how far round to the side (0 is straight in front of the front face, plus is towards the right side), and how high their eyes are above whatever the box stands on.
+4. Press **Check corners**. The lines should carry on across the box's edges. If one side looks turned, select it and press **Turn**.
+5. Press **OPEN THE BOX**, or the **O** key (it works in Play mode too). It opens in 8 seconds and closes in 2. It always starts closed after a reload.
+
+- **Listen to music** lets it react: the core beats with the bass, the stars glitter with the high notes, and a closed box thumps from inside. Sensitivity is in the Visuals panel.
+- The trick is exact from **one spot** and bends as you move away. It suits a small group, or a camera. A plain matt white box in a dark room should work best.
+- A side people cannot see from that spot stays dark, and the panel says so.
+- The first time, the 3D part can take several seconds to load.
+- It is built not to flash or strobe, even with loud music.
+
 ## Saving your setup
 
 - **Setups** (in the toolbar) opens the setups panel. Type a name and press **Save**: the layout of all your faces (pins and slices) is stored in this browser. **Load** brings one back, **Delete** removes one (tap twice). Saving under an existing name replaces it. You can keep up to 30.
@@ -127,7 +147,7 @@ Each face can show its own thing. Pick a face tab, then use the **Source** row u
 
 ## Status
 
-Automated checks: the test suite (about 700 tests), the typecheck and the production build all pass.
+Automated checks: the test suite (about 770 tests), the typecheck and the production build all pass.
 
 Checked by hand by the author, on a laptop and a phone:
 
@@ -144,12 +164,13 @@ Not checked on real hardware yet:
 - **Sound reaction with a real microphone.** The microphone sensitivity numbers (noise floor, gate) are educated guesses; if the bars jump in a silent room, lower Sensitivity.
 - **Face shapes on the WebGPU renderer and on a phone.** The WebGPU shader mirrors the WebGL2 one but could not be run in the headless check (no WebGPU adapter there); add a triangle and a circle and look at the edges and at how easy the handles are to grab. `?renderer=webgl2` forces the checked path.
 - **Different content on each shape.** Tried by the author on the laptop and working. Pixel-checked in headless Chrome on the WebGL2 renderer only (two looks differ, a shared look matches its owner, the pattern face shows the pattern, Randomize on one look leaves another look's pixels identical, the look hand-over keeps the picture lit, 4 looks shrink to 640x360 and stay lit, a browser without visuals falls back to the pattern). Still not checked: it on a phone, `?renderer=webgpu` in a real browser (the headless check has no WebGPU), and hard numbers for frame rate and heat with 4 looks at once.
+- **The Room on a real box.** Checked in the simulator and in headless Chrome (both renderers); not yet with a real projector, a phone or real music.
 - **The 20-minute thermal run** and the phone frame rate for Plasma and Kaleidoscope over a long session (phones use a cheaper version of those two looks).
 - iPhone-specific behaviour of the camera and microphone pages.
 
 ## Project layout and design documents
 
-- `src/renderer/`: the WebGPU and WebGL2 renderers (one shared interface). `src/warp/`: the perspective maths. `src/surfaces/`: faces, shapes, slices and glued corners. `src/sim/`: the 3D virtual projector. `src/setups/`: saving and loading. `src/calibrate/`: camera auto-calibration. `src/generator/`: the random visuals. `src/audio/`: sound reaction. `src/sources/`: video, the test pattern and the demo. `src/ui/`: the screens. `tools/`: the small server plugin that links the phone camera to the laptop.
+- `src/renderer/`: the WebGPU and WebGL2 renderers (one shared interface). `src/warp/`: the perspective maths. `src/surfaces/`: faces, shapes, slices and glued corners. `src/room/`: the see-through box. `src/sim/`: the 3D virtual projector. `src/setups/`: saving and loading. `src/calibrate/`: camera auto-calibration. `src/generator/`: the random visuals. `src/audio/`: sound reaction. `src/sources/`: video, the test pattern and the demo. `src/ui/`: the screens. `tools/`: the small server plugin that links the phone camera to the laptop.
 - Every feature has a design spec and an implementation plan in `docs/superpowers/specs/` and `docs/superpowers/plans/` (the original idea trail is in `docs/notes/`).
 - `docs/prototypes/sim.html`: the first three.js box demo that started the simulator idea. Nothing loads it; open it straight in a browser.
 - The root keeps only what has to be there: the page entries (`index.html`, `simulator.html`, `camera.html`), the build config files, and the start scripts (the Desktop shortcut points at `start-hypermapping.bat`).

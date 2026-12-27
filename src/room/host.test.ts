@@ -4,7 +4,7 @@ import { DEFAULT_ROOM } from './settings';
 import { CLOSED } from './show';
 
 const FRONT = [{ side: 'front', turn: 0 } as const];
-const view = () => ({ canvas: {} as HTMLCanvasElement, update: vi.fn(), dispose: vi.fn() }) satisfies RoomView;
+const view = () => ({ canvas: {} as HTMLCanvasElement, update: vi.fn(), hear: vi.fn(), dispose: vi.fn() }) satisfies RoomView;
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe('room host', () => {

@@ -1,7 +1,14 @@
 import { ROOM_LIMITS, type RoomSettings } from '../room/settings';
+import type { AudioStatus } from './useAudioReactor';
 import { ROOM_SIDES, type RoomFace, type RoomSide } from '../surfaces/types';
 
 const SIDE_LABEL: Record<RoomSide, string> = { front: 'Front', right: 'Right', left: 'Left', top: 'Top', back: 'Back' };
+
+const AUDIO_PROBLEM: Partial<Record<AudioStatus, string>> = {
+  denied: 'The microphone is blocked. Allow it in the browser, then try again.',
+  'no-mic': 'No microphone found, or something else is using it.',
+  unsupported: "This browser can't listen to sound.",
+};
 
 interface NumProps {
   label: string;
@@ -44,6 +51,9 @@ interface Props {
   outOfSight: boolean;
   /** The box is open or opening. */
   open: boolean;
+  audioStatus: AudioStatus;
+  /** Start or stop the microphone. Call straight from the tap: browsers insist. */
+  onListen: () => void;
   onOpen: () => void;
   /** The labelled lines are showing instead of the scene. */
   check: boolean;
@@ -53,20 +63,32 @@ interface Props {
 }
 
 /** Which side of the box the selected face is, the box's size, and where people stand. */
-export function RoomControls({ face, settings, loading, failed, outOfSight, open, onOpen, check, onCheck, onFace, onSettings }: Props) {
+export function RoomControls({ face, settings, loading, failed, outOfSight, open, audioStatus, onListen, onOpen, check, onCheck, onFace, onSettings }: Props) {
   const { box, viewer } = settings;
   const setBox = (patch: Partial<RoomSettings['box']>) => onSettings({ ...settings, box: { ...box, ...patch } });
   const setViewer = (patch: Partial<RoomSettings['viewer']>) => onSettings({ ...settings, viewer: { ...viewer, ...patch } });
   return (
     <div className="flex w-full flex-col gap-2">
-      <button
-        className="min-h-14 self-start rounded-xl bg-gradient-to-r from-cyan-400 to-violet-500 px-8 text-base font-bold text-black disabled:opacity-40"
-        disabled={check || failed}
-        title="Or press the O key (it works in Play mode too)"
-        onClick={onOpen}
-      >
-        {open ? 'CLOSE THE BOX' : 'OPEN THE BOX'}
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          className="min-h-14 rounded-xl bg-gradient-to-r from-cyan-400 to-violet-500 px-8 text-base font-bold text-black disabled:opacity-40"
+          disabled={check || failed}
+          title="Or press the O key (it works in Play mode too)"
+          onClick={onOpen}
+        >
+          {open ? 'CLOSE THE BOX' : 'OPEN THE BOX'}
+        </button>
+        <button
+          aria-pressed={audioStatus === 'listening'}
+          className={`min-h-14 rounded-xl px-5 text-sm disabled:opacity-40 ${audioStatus === 'listening' ? 'bg-cyan-500 font-medium text-black' : 'bg-zinc-700'}`}
+          disabled={audioStatus === 'starting' || audioStatus === 'unsupported'}
+          title="The core beats with the bass and the stars glitter with the high notes. Sensitivity is in Visuals."
+          onClick={onListen}
+        >
+          {audioStatus === 'listening' ? 'Stop listening' : 'Listen to music'}
+        </button>
+        {AUDIO_PROBLEM[audioStatus] && <span className="text-xs text-amber-400">{AUDIO_PROBLEM[audioStatus]}</span>}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-zinc-400">This face is</span>
         {ROOM_SIDES.map((side) => (

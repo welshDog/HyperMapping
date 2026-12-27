@@ -203,7 +203,7 @@ export function Editor() {
 
   // The microphone engine. Called BEFORE the channel effect so its unmount cleanup (final zero message)
   // runs while the channel is still open.
-  const audio = useAudioReactor({ channelRef, poolRef, onBeat: looks.beatRandomize });
+  const audio = useAudioReactor({ channelRef, poolRef, roomHostRef, onBeat: looks.beatRandomize });
 
   // The test pattern source and the room live as long as the renderer; the pattern is shown while there is no video.
   useEffect(() => {
@@ -628,6 +628,8 @@ export function Editor() {
               open={roomShow.open}
               onOpen={toggleBox}
               check={roomShow.check}
+              audioStatus={audio.status}
+              onListen={() => (audio.status === 'listening' ? audio.stop() : void audio.start())}
               onCheck={(check) => changeRoomShow({ ...roomShowRef.current, check })}
               onFace={onRoomFace}
               onSettings={changeRoom}

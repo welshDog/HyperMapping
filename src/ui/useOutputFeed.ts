@@ -200,6 +200,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         apply();
       } else if (msg.type === 'audio') {
         pool.setAudio({ bass: msg.bass, treble: msg.treble, vol: msg.vol });
+        room.hear({ bass: msg.bass, treble: msg.treble, vol: msg.vol });
       } else if (msg.type === 'video') {
         const mine = ++latest;
         try {

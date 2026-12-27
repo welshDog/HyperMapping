@@ -9,6 +9,7 @@ import type { RoomView } from './host';
 import { buildLittleUniverse } from './little-universe';
 import type { RoomSettings } from './settings';
 import { CLOSED, openness } from './show';
+import { createSoundFollower } from './sound';
 import { pinCorners, windowCamera } from './window';
 
 /** 30 pictures a second: 60 and 120 Hz screens skip the frames in between. */
@@ -32,6 +33,7 @@ export function createRoomView(): RoomView {
   let faces: RoomFace[] = [];
   let settings: RoomSettings | null = null;
   let show = CLOSED;
+  const sound = createSoundFollower();
   let content: RoomContent | null = null;
   /** The side being drawn: what is behind it is on the positive side. */
   const glass = new THREE.Plane();
@@ -46,7 +48,7 @@ export function createRoomView(): RoomView {
     if (!settings || !content) return;
     // From the shared clock, so every window shows the same moment.
     const now = Date.now();
-    content.tick((now / 1000) % 100000, openness(show, now));
+    content.tick((now / 1000) % 100000, openness(show, now), sound.frame(now));
     gl.setScissorTest(false);
     gl.clear();
     gl.setScissorTest(true);
@@ -120,6 +122,7 @@ export function createRoomView(): RoomView {
         schedule();
       }
     },
+    hear: (levels) => sound.hear(levels, Date.now()),
     dispose() {
       disposed = true;
       stop();

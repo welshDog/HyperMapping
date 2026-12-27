@@ -1,12 +1,15 @@
 import type { RoomFace } from '../surfaces/types';
 import type { RoomSettings } from './settings';
 import type { RoomShow } from './show';
+import type { Sound } from './sound';
 
 /** The three.js side (see scene.ts), loaded only when a face first shows the room. */
 export interface RoomView {
   canvas: HTMLCanvasElement;
   /** What to draw from the next frame on; no faces: stop drawing. */
   update(faces: RoomFace[], settings: RoomSettings, show: RoomShow): void;
+  /** Live sound levels. */
+  hear(levels: Sound): void;
   dispose(): void;
 }
 
@@ -17,6 +20,8 @@ export interface RoomHost {
   readonly loading: boolean;
   readonly failed: boolean;
   update(faces: RoomFace[], settings: RoomSettings, show: RoomShow): void;
+  /** Live sound levels. */
+  hear(levels: Sound): void;
   dispose(): void;
 }
 
@@ -65,6 +70,7 @@ export function createRoomHost(onChange: () => void, load: () => Promise<RoomVie
       if (view) view.update(faces, settings, show);
       else if (faces.length > 0 && !loading && !failed) void start();
     },
+    hear: (levels) => view?.hear(levels), // nothing on show yet: nothing to move
     dispose() {
       disposed = true;
       view?.dispose();

@@ -51,11 +51,14 @@ const SOLID_FRAG = /* glsl */ `
 /** Soft round light, added on top of what is behind it. */
 const LIGHT_VERT = /* glsl */ `
   attribute vec3 tint; attribute vec2 at; attribute vec2 twinkle;
-  uniform float time;
+  uniform float time; uniform float sparkle;
   varying vec3 vTint; varying vec2 vAt;
   void main() {
     vAt = at;
     vTint = tint * (1.0 - twinkle.y * (0.5 + 0.5 * sin(time * 1.7 + twinkle.x)));
+    // High sounds: each star glitters in its own time, so the sky as a whole never flashes.
+    float glint = max(sin(time * 5.0 + twinkle.x * 13.0), 0.0);
+    vTint *= 1.0 + sparkle * step(0.5, twinkle.y) * glint * 2.2;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }`;
 const LIGHT_FRAG = /* glsl */ `
@@ -329,6 +332,7 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
       }),
     );
   const time = { value: 0 };
+  const sparkle = { value: 0 };
   const light = (sharp: number) =>
     keep(
       new THREE.ShaderMaterial({
@@ -338,7 +342,7 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
         blending: THREE.AdditiveBlending,
         transparent: true,
         depthWrite: false,
-        uniforms: { sharp: { value: sharp }, time },
+        uniforms: { sharp: { value: sharp }, time, sparkle },
       }),
     );
   const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh => {
@@ -466,7 +470,7 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
   };
 
   /** `out`: 0 while it is still light inside the core, 1 when it has unwound, head first. */
-  const moveDragon = (t: number, out: number) => {
+  const moveDragon = (t: number, out: number, loud: number) => {
     const come = (u: number) => ease((out - u * 0.55) / 0.45);
     // Straight from the core to its place: both are inside the box's outline, so all the way between is too.
     spine.forEach((s, i) => s.p.fromArray(dragonAt(settings, t, i / RINGS)).lerp(centre, 1 - come(i / RINGS)));
@@ -507,7 +511,7 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
     }
     pos.needsUpdate = true;
     placeOn(head, 0, come(0));
-    const flap = 0.25 + Math.sin(t * 3.2) * 0.5;
+    const flap = 0.25 + Math.sin(t * 3.2) * (0.5 + 0.3 * loud); // louder: bigger wing beats
     placeOn(wings[0], 18, come(18 / RINGS), flap);
     placeOn(wings[1], 18, come(18 / RINGS), -flap);
     placeOn(legs[0], 14, come(14 / RINGS));
@@ -517,23 +521,24 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
 
   return {
     group: outside,
-    tick(t, open) {
+    tick(t, open, sound) {
       const { race, tiles, core, dragon } = stages(open);
       // Kept small for the graphics chip. Every slow wave in the shaders runs at a multiple of 0.1, so they all
       // come round together after this long and nothing skips.
       time.value = t % (20 * Math.PI);
-      shell.tick(time.value, race, tiles);
+      shell.tick(time.value, race, tiles, sound.bass);
+      sparkle.value = sound.treble;
       group.visible = tiles > 0; // shut: nothing can be seen, so nothing is drawn
       if (!group.visible) return;
-      power.value = core;
+      power.value = core * (1 + 0.7 * sound.bass);
       const lit = 0.12 + 0.88 * core;
-      const beat = 1 + 0.05 * Math.sin(t * 1.9);
+      const beat = 1 + 0.05 * Math.sin(t * 1.9) + 0.4 * sound.bass;
       heart.scale.setScalar(unit * 0.062 * beat * lit);
       heart.rotation.set(t * 0.21, t * 0.33, 0);
       cage.scale.setScalar(unit * 0.105 * lit);
       cage.rotation.set(-t * 0.13, t * 0.19, t * 0.07);
       halo.scale.setScalar(unit * 0.34 * beat * core + 1e-6);
-      hoops.forEach((h) => h.scale.setScalar(lit));
+      hoops.forEach((h) => h.scale.setScalar(lit * (1 + 0.12 * sound.bass)));
       hoops[0].rotation.set(1.2 + Math.sin(t * 0.23) * 0.4, t * 0.31, 0);
       hoops[1].rotation.set(t * 0.27, 0.6, Math.cos(t * 0.19) * 0.5);
       const { width, height, depth } = settings.box;
@@ -553,7 +558,7 @@ export function buildLittleUniverse(settings: RoomSettings): RoomContent {
       });
       world.rotation.y = t * 0.03;
       body.visible = dragon > 0;
-      moveDragon(t, dragon);
+      moveDragon(t, dragon, sound.vol);
     },
     dispose: () => trash.forEach((x) => x.dispose()),
   };
