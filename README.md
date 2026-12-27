@@ -1,6 +1,6 @@
 # HyperMapping
 
-Web-first projection mapping for phones and laptops: pin a video (or a generated picture) onto a surface or a whole box, with several faces, a 3D virtual-projector simulator, phone-camera auto-calibration, saved setups, random visuals and sound reaction. It runs in the browser (WebGPU, with a WebGL2 fallback) and needs no app install.
+Web-first projection mapping for phones and laptops: pin a video (or a generated picture) onto a surface or a whole box, with several faces, a 3D virtual-projector simulator, phone-camera auto-calibration, saved setups, random visuals, sound reaction, and a box that opens up to show a little universe inside. It runs in the browser (WebGPU, with a WebGL2 fallback) and needs no app install.
 
 ## Start it with one click (Windows)
 

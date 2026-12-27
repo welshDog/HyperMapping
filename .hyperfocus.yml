@@ -1,0 +1,19 @@
+# HyperFocus Z0ne repo manifest - read by scripts/gen_repo_map.py and scripts/hfz_board.py
+# Edit this file, then re-run the generator. Never hand-edit the map or BOARD.md.
+
+name: "HyperMapping"
+emoji: "🐉"
+tagline: "Projection mapping in the browser: map a real box, then open it up and find a Welsh dragon inside"
+category: "products"
+stack: "Vite + React + three.js (WebGPU / WebGL2)"
+first_doc: "README.md"
+tier: "BUILDING"
+url: ""
+notes: "runs locally only; start with start-hypermapping.bat; no tests on GitHub, so run npm test before a PR"
+
+# --- HYPER BOARD: where it's at + proofs the board really checks ---
+next: "try The box opens up with real music, then with a real projector on a plain white box"
+blocked: ""
+updated: 2026-12-27
+proofs:
+  - pr_merged: { repo: welshDog/HyperMapping, number: 2 }
