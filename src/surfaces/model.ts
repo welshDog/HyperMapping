@@ -64,7 +64,8 @@ export function setSurfaceShape(list: Surface[], id: string, shape: FaceShape): 
   if (i < 0 || (list[i].shape ?? 'quad') === shape) return list;
   const { shape: _old, ...rest } = list[i];
   const next: Surface = shape === 'quad' ? rest : { ...rest, shape };
-  return list.map((s, k) => (k === i ? next : s));
+  // The room only fits a quad: normalising turns a reshaped room face into a Video face.
+  return normalizeSources(list.map((s, k) => (k === i ? next : s)));
 }
 
 /** Remove a face (a look owner's first sharer inherits the look). Never removes the last one; unknown ids are ignored. */

@@ -4,7 +4,7 @@ import { distinctVideos } from './face-videos';
 import { FrameLoop } from './frame-loop';
 import { SurfaceSync } from './surface-sync';
 import type { Renderer } from './types';
-import { isVideoReady } from './video-ready';
+import { drawnVersion, isCanvas, isPictureReady, type Picture } from './live-canvas';
 
 const WGSL = /* wgsl */ `
 struct VSOut {
@@ -44,6 +44,17 @@ fn fs(in: VSOut) -> @location(0) vec4f {
 }
 `;
 
+// The same shader for a live canvas: those cannot be imported as external textures, so they are copied into an
+// ordinary one. textureSampleBaseClampToEdge takes both kinds.
+const WGSL_CANVAS = WGSL.replace('texture_external', 'texture_2d<f32>');
+
+/** A live canvas's copy on the GPU, and which drawing of it that copy holds. */
+interface CanvasCopy {
+  texture: GPUTexture;
+  group: GPUBindGroup;
+  version: number;
+}
+
 interface GpuSurface {
   posBuf: GPUBuffer;
   uvBuf: GPUBuffer;
@@ -69,43 +80,47 @@ export async function createWebGPURenderer(canvas: HTMLCanvasElement): Promise<R
   const surfaceBytes = topo.vertexCount * 2 * 4;
   const frameBytes = topo.vertexCount * 3 * 4;
   let pipeline: GPURenderPipeline;
+  let canvasPipeline: GPURenderPipeline;
   let sampler: GPUSampler;
   let idxBuf: GPUBuffer;
   let ctx: GPUCanvasContext;
   try {
-    const module = device.createShaderModule({ code: WGSL });
-    const compile = await module.getCompilationInfo();
-    const errors = compile.messages.filter((m) => m.type === 'error');
-    if (errors.length) throw new Error(`WGSL compile failed: ${errors.map((m) => m.message).join('; ')}`);
+    const buildPipeline = async (code: string): Promise<GPURenderPipeline> => {
+      const module = device.createShaderModule({ code });
+      const compile = await module.getCompilationInfo();
+      const errors = compile.messages.filter((m) => m.type === 'error');
+      if (errors.length) throw new Error(`WGSL compile failed: ${errors.map((m) => m.message).join('; ')}`);
 
-    // The async variant rejects on validation errors instead of failing silently later.
-    pipeline = await device.createRenderPipelineAsync({
-      layout: 'auto',
-      vertex: {
-        module,
-        entryPoint: 'vs',
-        buffers: [
-          { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
-          { arrayStride: 8, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x2' }] },
-          { arrayStride: 12, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x3' }] },
-        ],
-      },
-      fragment: {
-        module,
-        entryPoint: 'fs',
-        // Premultiplied output over the black clear colour: shape edges fade out, quads (coverage 1) are unchanged.
-        targets: [
-          {
-            format,
-            blend: {
-              color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+      // The async variant rejects on validation errors instead of failing silently later.
+      return device.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: {
+          module,
+          entryPoint: 'vs',
+          buffers: [
+            { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
+            { arrayStride: 8, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x2' }] },
+            { arrayStride: 12, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x3' }] },
+          ],
+        },
+        fragment: {
+          module,
+          entryPoint: 'fs',
+          // Premultiplied output over the black clear colour: shape edges fade out, quads (coverage 1) are unchanged.
+          targets: [
+            {
+              format,
+              blend: {
+                color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              },
             },
-          },
-        ],
-      },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-    });
+          ],
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+      });
+    };
+    [pipeline, canvasPipeline] = await Promise.all([buildPipeline(WGSL), buildPipeline(WGSL_CANVAS)]);
     sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 
     // One index buffer shared by every face.
@@ -132,8 +147,8 @@ export async function createWebGPURenderer(canvas: HTMLCanvasElement): Promise<R
   let destroyed = false;
   // Which video each face shows: one shared video (setVideo) or a per-face map (setFaceVideos); the last call wins.
   let allVideo: HTMLVideoElement | null = null;
-  let faceVideos: ReadonlyMap<string, HTMLVideoElement | null> | null = null;
-  const pick = (id: string): HTMLVideoElement | null => (faceVideos ? (faceVideos.get(id) ?? null) : allVideo);
+  let faceVideos: ReadonlyMap<string, Picture | null> | null = null;
+  const pick = (id: string): Picture | null => (faceVideos ? (faceVideos.get(id) ?? null) : allVideo);
 
   const createSurface = (id: string): GpuSurface => ({
     posBuf: device.createBuffer({
@@ -186,7 +201,41 @@ export async function createWebGPURenderer(canvas: HTMLCanvasElement): Promise<R
     order = r.order;
   };
 
-  const warnedVideos = new WeakSet<HTMLVideoElement>();
+  const warnedVideos = new WeakSet<Picture>();
+  const copies = new Map<HTMLCanvasElement, CanvasCopy>();
+
+  /** The bind group for a live canvas, copying it to the GPU only when something new was drawn. */
+  const canvasGroup = (c: HTMLCanvasElement): GPUBindGroup => {
+    let copy = copies.get(c);
+    if (copy && (copy.texture.width !== c.width || copy.texture.height !== c.height)) {
+      copy.texture.destroy();
+      copies.delete(c);
+      copy = undefined;
+    }
+    if (!copy) {
+      const texture = device.createTexture({
+        label: 'live canvas',
+        size: [c.width, c.height],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      const group = device.createBindGroup({
+        layout: canvasPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: sampler },
+          { binding: 1, resource: texture.createView() },
+        ],
+      });
+      copy = { texture, group, version: 0 };
+      copies.set(c, copy);
+    }
+    const version = drawnVersion(c);
+    if (copy.version !== version) {
+      device.queue.copyExternalImageToTexture({ source: c }, { texture: copy.texture }, [c.width, c.height]);
+      copy.version = version;
+    }
+    return copy.group;
+  };
 
   const draw = () => {
     if (destroyed) return;
@@ -204,10 +253,20 @@ export async function createWebGPURenderer(canvas: HTMLCanvasElement): Promise<R
     // External textures are valid for one frame, so bind groups are rebuilt each draw:
     // one import + bind group per distinct READY video, shared by every face that uses it.
     const live = order.filter((id) => surfaces.has(id));
-    const groups = new Map<HTMLVideoElement, GPUBindGroup>();
-    for (const v of distinctVideos(live, pick)) {
-      if (!isVideoReady(v)) continue;
+    const groups = new Map<Picture, GPUBindGroup>();
+    const used = distinctVideos(live, pick);
+    for (const [c, copy] of copies) {
+      if (used.includes(c)) continue;
+      copy.texture.destroy();
+      copies.delete(c);
+    }
+    for (const v of used) {
+      if (!isPictureReady(v)) continue;
       try {
+        if (isCanvas(v)) {
+          groups.set(v, canvasGroup(v));
+          continue;
+        }
         groups.set(
           v,
           device.createBindGroup({
@@ -227,13 +286,13 @@ export async function createWebGPURenderer(canvas: HTMLCanvasElement): Promise<R
       }
     }
     if (groups.size > 0) {
-      pass.setPipeline(pipeline);
       pass.setIndexBuffer(idxBuf, 'uint16');
       for (const id of live) {
         const v = pick(id);
         const group = v ? groups.get(v) : undefined;
-        if (!group) continue;
+        if (!v || !group) continue;
         const g = surfaces.get(id)!;
+        pass.setPipeline(isCanvas(v) ? canvasPipeline : pipeline);
         pass.setBindGroup(0, group);
         pass.setVertexBuffer(0, g.posBuf);
         pass.setVertexBuffer(1, g.uvBuf);
@@ -273,6 +332,8 @@ export async function createWebGPURenderer(canvas: HTMLCanvasElement): Promise<R
       try {
         for (const s of surfaces.values()) freeSurface(s);
         surfaces.clear();
+        for (const copy of copies.values()) copy.texture.destroy();
+        copies.clear();
         idxBuf.destroy();
         ctx.unconfigure();
         device.destroy(); // device.lost then fires with reason 'destroyed' (ignored above)

@@ -9,7 +9,7 @@ import { DEFAULT_BOX, DEFAULT_PROJECTOR } from './defaults';
 import { describeSolve } from './describe';
 import { SimScene } from './scene';
 import { SimControls } from './SimControls';
-import { solveFaces, toSurfaces, type Projector } from './solve';
+import { roomFromSim, solveFaces, toSurfaces, type Projector } from './solve';
 
 const OUTPUT_HEIGHT = 720;
 
@@ -24,6 +24,7 @@ export function SimApp() {
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>('app');
   const [note, setNote] = useState<string | null>(null);
+  const [withRoom, setWithRoom] = useState(false);
   const sceneRef = useRef<SimScene | null>(null);
   const pendingSend = useRef<number | null>(null);
 
@@ -65,9 +66,9 @@ export function SimApp() {
   modeRef.current = mode;
   const rendererRef = useRef<Renderer | null>(renderer);
   rendererRef.current = renderer;
-  const onAppSurfaces = useCallback((s: Surface[]) => {
+  const onAppSurfaces = useCallback((s: Surface[], fromApp: boolean) => {
     appSurfaces.current = s;
-    if (pendingSend.current !== null) {
+    if (fromApp && pendingSend.current !== null) {
       // The main app answered our layout message with its new faces: only now do we know the send
       // worked, so only now follow the app again (and without a frame of the old layout).
       window.clearTimeout(pendingSend.current);
@@ -79,7 +80,7 @@ export function SimApp() {
     }
     if (modeRef.current === 'app') rendererRef.current?.setSurfaces(s);
   }, []);
-  const { resumeVideo, setUniformSource } = useOutputFeed(renderer, onAppSurfaces);
+  const { resumeVideo, setUniformSource, roomRef } = useOutputFeed(renderer, onAppSurfaces);
   // The solved layout's face ids collide with the app's, so there every face shows one shared picture.
   useEffect(() => {
     setUniformSource(mode === 'solved');
@@ -124,7 +125,7 @@ export function SimApp() {
   const sendToApp = () => {
     if (!solvedSurfaces.length) return;
     const ch = new BroadcastChannel(CHANNEL);
-    ch.postMessage({ type: 'layout', surfaces: solvedSurfaces });
+    ch.postMessage({ type: 'layout', surfaces: toSurfaces(solve, withRoom), room: roomFromSim(box, projector) });
     ch.close();
     // Do not claim success or switch layout yet: the mode flips only when the app echoes its faces.
     setNote('Sending…');
@@ -159,6 +160,16 @@ export function SimApp() {
             Show app layout
           </button>
         </div>
+        <label className="mb-2 flex items-center gap-2 text-sm">
+          <input type="checkbox" className="h-5 w-5" checked={withRoom} onChange={(e) => setWithRoom(e.target.checked)} />
+          Put the room in the box
+        </label>
+        <button
+          className="mb-3 rounded-lg bg-zinc-700 px-3 py-2 text-sm"
+          onClick={() => sceneRef.current?.standAt(roomRef.current ?? roomFromSim(box, projector), box)}
+        >
+          Stand here
+        </button>
         <p className="mb-1 text-xs text-zinc-400">
           Showing: <span className="text-white">{mode === 'solved' ? 'computed layout' : "the main app's layout"}</span>
         </p>

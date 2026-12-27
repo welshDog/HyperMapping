@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { RoomSettings } from '../room/settings';
+import { viewerEye } from '../room/window';
 import type { Box } from './box';
 import { toColumnMajor } from './math';
 import { createProjectiveMaterial, setProjector } from './projective-material';
@@ -82,6 +84,13 @@ export class SimScene {
     this.marker.position.set(cam.eye[0], cam.eye[1], cam.eye[2]);
     this.marker.lookAt(0, box.height / 2, 0);
     this.updateFrustum(cam, projector);
+  }
+
+  /** Look at the box from where people stand: the one spot the room looks right from. */
+  standAt(room: RoomSettings, box: Box): void {
+    this.camera.position.fromArray(viewerEye(room)).applyAxisAngle(new THREE.Vector3(0, 1, 0), box.yawDeg * DEG);
+    this.controls.target.set(0, box.height / 2, 0);
+    this.controls.update();
   }
 
   private updateFrustum(cam: ProjectorCamera, projector: Projector): void {

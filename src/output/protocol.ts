@@ -1,5 +1,6 @@
 import { parseFrameSpec, type FrameSpec } from '../calibrate/patterns';
 import { isValidState, type GeneratorState } from '../generator/shuffle';
+import { parseRoomSettings, type RoomSettings } from '../room/settings';
 import { MAX_LOOKS } from '../surfaces/sources';
 import { parseSurfaceList } from '../surfaces/parse';
 import type { Surface } from '../surfaces/types';
@@ -9,7 +10,8 @@ export const CHANNEL = 'hypermapping';
 export type Msg =
   | { type: 'hello' } // output window -> editor: "send me everything you have"
   | { type: 'surfaces'; surfaces: Surface[] } // editor -> output: the whole face list
-  | { type: 'layout'; surfaces: Surface[] } // simulator -> editor: "use this face layout"
+  | { type: 'layout'; surfaces: Surface[]; room?: RoomSettings } // simulator -> editor: "use this face layout" (and this box)
+  | { type: 'room'; settings: RoomSettings } // editor -> output: the box and where people stand
   | { type: 'pattern'; on: boolean } // editor -> others: show the test pattern even when a video is loaded
   | { type: 'looks'; states: Record<string, GeneratorState> } // editor -> output: state of each live look, by owner face id
   | { type: 'audio'; bass: number; treble: number; vol: number } // editor -> output: live sound levels, each 0..1
@@ -46,10 +48,19 @@ export function parseMsg(data: unknown): Msg | null {
   switch (d.type) {
     case 'hello':
       return { type: 'hello' };
-    case 'surfaces':
+    case 'surfaces': {
+      const surfaces = parseSurfaceList(d.surfaces);
+      return surfaces ? { type: 'surfaces', surfaces } : null;
+    }
     case 'layout': {
       const surfaces = parseSurfaceList(d.surfaces);
-      return surfaces ? { type: d.type, surfaces } : null;
+      if (!surfaces) return null;
+      const room = parseRoomSettings(d.room);
+      return room ? { type: 'layout', surfaces, room } : { type: 'layout', surfaces };
+    }
+    case 'room': {
+      const settings = parseRoomSettings(d.settings);
+      return settings ? { type: 'room', settings } : null;
     }
     case 'pattern':
       return typeof d.on === 'boolean' ? { type: 'pattern', on: d.on } : null;

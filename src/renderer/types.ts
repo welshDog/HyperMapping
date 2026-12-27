@@ -1,4 +1,5 @@
 import type { Surface } from '../surfaces/types';
+import type { Picture } from './live-canvas';
 
 /** Options a caller may pass when creating a renderer. */
 export interface RendererOptions {
@@ -24,10 +25,10 @@ export interface Renderer {
   /** Every face shows this one video (null: nothing drawn). Replaces any per-face setting from `setFaceVideos`. */
   setVideo(video: HTMLVideoElement | null): void;
   /**
-   * The video each face shows, by face id. A face missing from the map, or mapped to null, draws nothing.
+   * The video (or live canvas, see `markDrawn`) each face shows, by face id. A face missing from the map, or mapped to null, draws nothing.
    * Each distinct video element is uploaded once per frame however many faces use it. Replaces `setVideo`'s setting.
    */
-  setFaceVideos(videos: ReadonlyMap<string, HTMLVideoElement | null>): void;
+  setFaceVideos(videos: ReadonlyMap<string, Picture | null>): void;
   setFpsCap(cap: 30 | 60): void;
   start(): void;
   stop(): void;

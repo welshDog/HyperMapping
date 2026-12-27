@@ -1,4 +1,5 @@
 import { parseSurfaceList } from '../surfaces/parse';
+import { parseRoomSettings, type RoomSettings } from '../room/settings';
 import type { Surface } from '../surfaces/types';
 
 export interface Setup {
@@ -6,7 +7,15 @@ export interface Setup {
   /** Milliseconds since the epoch (0 when unknown, e.g. a hand-made file). */
   savedAt: number;
   surfaces: Surface[];
+  /** The box and viewing spot, only when a face shows the room. */
+  room?: RoomSettings;
 }
+
+/** The settings to keep with this face list: none unless a face shows the room. */
+const roomFor = (surfaces: Surface[], raw: unknown): { room?: RoomSettings } => {
+  const room = surfaces.some((f) => f.source === 'room') ? parseRoomSettings(raw) : null;
+  return room ? { room } : {};
+};
 
 /** The tiny slice of Storage we use, so tests can pass an in-memory stand-in. */
 export interface KeyValueStore {
@@ -60,7 +69,7 @@ function readAll(store: KeyValueStore): Setup[] {
     const name = typeof r.name === 'string' ? normalizeName(r.name) : null;
     const surfaces = parseSurfaceList(r.surfaces);
     if (!name || !surfaces) continue;
-    const setup: Setup = { name, savedAt: finiteOr(r.savedAt, 0), surfaces };
+    const setup: Setup = { name, savedAt: finiteOr(r.savedAt, 0), surfaces, ...roomFor(surfaces, r.room) };
     const existing = byName.get(name);
     if (!existing || setup.savedAt >= existing.savedAt) byName.set(name, setup); // duplicate names: keep the newest
   }
@@ -78,7 +87,7 @@ export type SaveResult =
   | { ok: false; reason: 'bad-name' | 'bad-surfaces' | 'full' | 'storage' };
 
 /** Save under a name. The same name replaces the old setup; a 31st new name is refused. */
-export function saveSetup(store: KeyValueStore, rawName: string, surfaces: Surface[], now: number): SaveResult {
+export function saveSetup(store: KeyValueStore, rawName: string, surfaces: Surface[], now: number, room?: RoomSettings): SaveResult {
   const name = normalizeName(rawName);
   if (!name) return { ok: false, reason: 'bad-name' };
   const clean = parseSurfaceList(surfaces); // validates AND deep-copies
@@ -86,7 +95,7 @@ export function saveSetup(store: KeyValueStore, rawName: string, surfaces: Surfa
   const existing = readAll(store);
   const replaced = existing.some((s) => s.name === name);
   if (!replaced && existing.length >= MAX_SETUPS) return { ok: false, reason: 'full' };
-  const next = [{ name, savedAt: now, surfaces: clean }, ...existing.filter((s) => s.name !== name)];
+  const next = [{ name, savedAt: now, surfaces: clean, ...roomFor(clean, room) }, ...existing.filter((s) => s.name !== name)];
   try {
     store.setItem(SETUPS_KEY, JSON.stringify(next));
   } catch {
@@ -109,7 +118,7 @@ export function deleteSetup(store: KeyValueStore, name: string): Setup[] {
 
 export function setupToFile(setup: Setup): string {
   return JSON.stringify(
-    { app: FILE_APP, kind: FILE_KIND, version: FILE_VERSION, name: setup.name, savedAt: setup.savedAt, surfaces: setup.surfaces },
+    { app: FILE_APP, kind: FILE_KIND, version: FILE_VERSION, name: setup.name, savedAt: setup.savedAt, surfaces: setup.surfaces, ...roomFor(setup.surfaces, setup.room) },
     null,
     2,
   );
@@ -130,7 +139,7 @@ export function parseSetupFile(text: string): Setup | null {
   const surfaces = parseSurfaceList(d.surfaces);
   if (!surfaces) return null;
   const name = typeof d.name === 'string' ? normalizeName(d.name) : null;
-  return { name: name ?? FALLBACK_NAME, savedAt: finiteOr(d.savedAt, 0), surfaces };
+  return { name: name ?? FALLBACK_NAME, savedAt: finiteOr(d.savedAt, 0), surfaces, ...roomFor(surfaces, d.room) };
 }
 
 /** `hypermapping-<slug>.json` with a slug of lower-case letters, digits and dashes only. */

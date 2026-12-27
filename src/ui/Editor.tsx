@@ -3,13 +3,18 @@ import { settingsFromState } from '../generator/settings';
 import type { GeneratorState } from '../generator/shuffle';
 import { CHANNEL, parseMsg } from '../output/protocol';
 import { DEMO_FILE_NAME, demoVideoUrl } from '../sources/demo';
+import type { Picture } from '../renderer/live-canvas';
+import { roomFaces, surfacesForRenderer } from '../room/atlas';
+import { createRoomHost, type RoomHost } from '../room/host';
+import { loadRoomSettings, saveRoomSettings, type RoomSettings } from '../room/settings';
+import { windowCamera } from '../room/window';
 import { createPatternSource, type PatternSource } from '../sources/pattern';
 import { resolveFaceSources, visibleLookOwners, type ResolveContext } from '../sources/resolve';
-import { MAX_LOOKS, canStartLook, lookOwners, ownerOf, setFaceSource, shareLook } from '../surfaces/sources';
+import { MAX_LOOKS, canStartLook, lookOwners, ownerOf, setFaceSource, setRoomFace, shareLook } from '../surfaces/sources';
 import { createVideoFromBlob, type VideoHandle } from '../sources/video';
 import { SNAP_RADIUS_PX, applyCornersById, moveFaceBy, moveGluedPin, type PinRef } from '../surfaces/glue';
 import { addSurface, defaultCorners, isValidSrcRect, removeSurface, selectAfterRemove, setSurfaceShape, slicesAfterSourceChange } from '../surfaces/model';
-import { FULL_RECT, shapeOf, sourceOf, type FaceShape, type FaceSource, type SrcRect, type Surface } from '../surfaces/types';
+import { FULL_RECT, shapeOf, sourceOf, type FaceShape, type FaceSource, type RoomFace, type SrcRect, type Surface } from '../surfaces/types';
 import { isValidQuad } from '../warp/quad';
 import { createAutosaver } from '../setups/autosave';
 import { getBrowserStore } from '../setups/browser-store';
@@ -20,6 +25,7 @@ import { SliceEditor } from './SliceEditor';
 import { sliceAspect } from './slice-aspect';
 import { CalibratePanel } from './CalibratePanel';
 import { GeneratorPanel } from './GeneratorPanel';
+import { RoomControls } from './RoomControls';
 import { SetupsPanel } from './SetupsPanel';
 import { SurfaceBar } from './SurfaceBar';
 import { useAudioReactor } from './useAudioReactor';
@@ -51,7 +57,10 @@ export function Editor() {
   const patternForceRef = useRef(false); // read by the channel effect and applySources
   const applySourcesRef = useRef<() => void>(() => {});
   const publishRef = useRef<(list: Surface[]) => void>(() => {});
-  const adoptLayoutRef = useRef<(list: Surface[]) => void>(() => {});
+  const adoptLayoutRef = useRef<(list: Surface[], room?: RoomSettings) => void>(() => {});
+  const roomHostRef = useRef<RoomHost | null>(null);
+  const [roomSettings, setRoomState] = useState<RoomSettings>(() => loadRoomSettings(store));
+  const roomSettingsRef = useRef(roomSettings);
   const [mode, setMode] = useState<'edit' | 'play'>('edit');
   const [sliceMode, setSliceMode] = useState(false);
   const [setupsOpen, setSetupsOpen] = useState(false);
@@ -80,19 +89,19 @@ export function Editor() {
   const poolRef = useRef(pool); // for the audio reactor; the pool lives as long as the Editor
 
   /**
-   * The single place a face list change goes out: ref, renderer, the output window, the autosave, the
-   * looks (a change that leaves look settings alone restarts nothing) and what each face shows.
+   * The single place a face list change goes out: ref, the output window, the autosave, the
+   * looks (a change that leaves look settings alone restarts nothing) and what each face shows (which
+   * also hands the renderer the faces).
    */
   const publish = useCallback(
     (list: Surface[]) => {
       surfacesRef.current = list;
-      renderer?.setSurfaces(list);
       channelRef.current?.postMessage({ type: 'surfaces', surfaces: list });
       autosaver.schedule(list);
       reconcileLooks(list);
       applySourcesRef.current();
     },
-    [renderer, autosaver, reconcileLooks],
+    [autosaver, reconcileLooks],
   );
   publishRef.current = publish;
 
@@ -111,9 +120,17 @@ export function Editor() {
     };
   }, [autosaver]);
 
-  useEffect(() => {
-    renderer?.setSurfaces(surfacesRef.current);
-  }, [renderer]);
+  /** The box or the viewing spot changed: remember it, tell the other windows, redraw. */
+  const changeRoom = useCallback(
+    (next: RoomSettings) => {
+      roomSettingsRef.current = next;
+      setRoomState(next);
+      saveRoomSettings(store, next);
+      channelRef.current?.postMessage({ type: 'room', settings: next });
+      applySourcesRef.current();
+    },
+    [store],
+  );
 
   /** What the faces can show right now (the Test pattern button overrides every face). */
   const resolveContext = useCallback(
@@ -122,6 +139,7 @@ export function Editor() {
       hasVideo: videoRef.current !== null,
       patternAvailable: patternRef.current !== null,
       generatorAvailable: (owner) => pool.hasSource(owner),
+      roomAvailable: (roomHostRef.current?.canvas() ?? null) !== null,
     }),
     [pool],
   );
@@ -134,9 +152,11 @@ export function Editor() {
     if (!renderer) return;
     const pattern = patternRef.current;
     const video = videoRef.current;
+    const forced = patternForceRef.current && pattern !== null;
+    roomHostRef.current?.update(forced ? [] : roomFaces(surfacesRef.current), roomSettingsRef.current);
     const resolved = resolveFaceSources(surfacesRef.current, resolveContext());
     pool.setActive(visibleLookOwners(resolved));
-    const videos = new Map<string, HTMLVideoElement | null>();
+    const videos = new Map<string, Picture | null>();
     for (const [id, ref] of resolved) {
       videos.set(
         id,
@@ -146,9 +166,12 @@ export function Editor() {
             ? (pattern?.video ?? null)
             : ref.kind === 'video'
               ? (video?.video ?? null)
-              : null,
+              : ref.kind === 'room'
+                ? (roomHostRef.current?.canvas() ?? null)
+                : null,
       );
     }
+    renderer.setSurfaces(surfacesForRenderer(surfacesRef.current, resolved));
     renderer.setFaceVideos(videos);
   }, [renderer, pool, resolveContext]);
   applySourcesRef.current = applySources;
@@ -157,7 +180,7 @@ export function Editor() {
   // runs while the channel is still open.
   const audio = useAudioReactor({ channelRef, poolRef, onBeat: looks.beatRandomize });
 
-  // The test pattern source lives as long as the renderer; it is shown while there is no video.
+  // The test pattern source and the room live as long as the renderer; the pattern is shown while there is no video.
   useEffect(() => {
     if (!renderer) return;
     const source = createPatternSource();
@@ -168,8 +191,15 @@ export function Editor() {
       setPatternForce(false);
       channelRef.current?.postMessage({ type: 'pattern', on: false });
     }
+    const room = createRoomHost(() => {
+      applySourcesRef.current();
+      setVersion((v) => v + 1); // the panel says so when the room could not start
+    });
+    roomHostRef.current = room;
     applySources();
     return () => {
+      room.dispose();
+      if (roomHostRef.current === room) roomHostRef.current = null;
       source?.dispose();
       if (patternRef.current === source) patternRef.current = null;
     };
@@ -207,11 +237,12 @@ export function Editor() {
     ch.onmessage = (ev) => {
       const msg = parseMsg(ev.data);
       if (msg?.type === 'layout') {
-        adoptLayoutRef.current(msg.surfaces);
+        adoptLayoutRef.current(msg.surfaces, msg.room);
         return;
       }
       if (msg?.type !== 'hello') return;
       // A new output window asked for everything we have.
+      ch.postMessage({ type: 'room', settings: roomSettingsRef.current });
       ch.postMessage({ type: 'surfaces', surfaces: surfacesRef.current });
       ch.postMessage({ type: 'pattern', on: patternForceRef.current });
       ch.postMessage({ type: 'looks', states: looksRef.current });
@@ -219,6 +250,7 @@ export function Editor() {
     };
     // An output window that was already open (e.g. this editor was reloaded) never sends
     // a new hello, so push our state once now.
+    ch.postMessage({ type: 'room', settings: roomSettingsRef.current });
     ch.postMessage({ type: 'surfaces', surfaces: surfacesRef.current });
     ch.postMessage({ type: 'pattern', on: patternForceRef.current });
     ch.postMessage({ type: 'looks', states: looksRef.current });
@@ -315,7 +347,8 @@ export function Editor() {
   // The simulator computed a face layout (or a setup was loaded, or Start fresh): replace the face list
   // through `publish` (so the looks reconcile), select the first face.
   // Stored in a ref because the channel effect below runs once and must see the latest `publish`.
-  adoptLayoutRef.current = (list: Surface[]) => {
+  adoptLayoutRef.current = (list: Surface[], room?: RoomSettings) => {
+    if (room) changeRoom(room);
     publish(list);
     setSelectedId(list[0].id);
     setRepaint((n) => n + 1);
@@ -388,6 +421,14 @@ export function Editor() {
     const changed = setFaceSource(list, selectedId, source, looks.newLookSettings);
     if (changed === list) return;
     publish(slicesAfterSourceChange(list, changed, selectedId));
+    bump();
+  };
+
+  const onRoomFace = (room: RoomFace) => {
+    const list = surfacesRef.current;
+    const changed = setRoomFace(list, selectedId, room);
+    if (changed === list) return;
+    publish(changed);
     bump();
   };
 
@@ -548,6 +589,17 @@ export function Editor() {
             onOwnLook={onOwnLook}
             onShareLook={onShareLook}
           />
+          {selectedFace?.source === 'room' && selectedFace.room && (
+            <RoomControls
+              face={selectedFace.room}
+              settings={roomSettings}
+              loading={roomHostRef.current?.loading ?? false}
+              failed={roomHostRef.current?.failed ?? false}
+              outOfSight={!windowCamera(roomSettings, selectedFace.room).visible}
+              onFace={onRoomFace}
+              onSettings={changeRoom}
+            />
+          )}
           <label
             className={`rounded-lg px-4 py-3 font-medium ${
               renderer ? 'cursor-pointer bg-cyan-500 text-black' : 'bg-zinc-700 text-zinc-400'
@@ -635,8 +687,9 @@ export function Editor() {
         <SetupsPanel
           store={store}
           getSurfaces={() => surfacesRef.current}
+          getRoom={() => roomSettingsRef.current}
           hasVideo={blobRef.current !== null}
-          onLoad={(list) => adoptLayoutRef.current(list)}
+          onLoad={(list, room) => adoptLayoutRef.current(list, room)}
           onStartFresh={startFresh}
           onClose={() => setSetupsOpen(false)}
         />
