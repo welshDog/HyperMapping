@@ -4,7 +4,7 @@ import { distinctVideos } from './face-videos';
 import { FrameLoop } from './frame-loop';
 import { SurfaceSync } from './surface-sync';
 import type { Renderer, RendererOptions } from './types';
-import { isVideoReady } from './video-ready';
+import { drawnVersion, isCanvas, isPictureReady, type Picture } from './live-canvas';
 
 const VS = `#version 300 es
 in vec2 a_pos;
@@ -139,9 +139,10 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, options: Rendere
     gl.deleteBuffer(s.frameBuf);
   };
 
-  // One texture per distinct video element, created lazily and freed once no face uses the element.
-  const textures = new Map<HTMLVideoElement, WebGLTexture>();
-  const textureFor = (v: HTMLVideoElement): WebGLTexture => {
+  // One texture per distinct video or live canvas, created lazily and freed once no face uses the element.
+  const textures = new Map<Picture, WebGLTexture>();
+  const uploaded = new Map<Picture, number>(); // the version of each live canvas its texture holds
+  const textureFor = (v: Picture): WebGLTexture => {
     let t = textures.get(v);
     if (!t) {
       t = gl.createTexture()!;
@@ -163,8 +164,8 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, options: Rendere
   let destroyed = false;
   // Which video each face shows: one shared video (setVideo) or a per-face map (setFaceVideos); the last call wins.
   let allVideo: HTMLVideoElement | null = null;
-  let faceVideos: ReadonlyMap<string, HTMLVideoElement | null> | null = null;
-  const pick = (id: string): HTMLVideoElement | null => (faceVideos ? (faceVideos.get(id) ?? null) : allVideo);
+  let faceVideos: ReadonlyMap<string, Picture | null> | null = null;
+  const pick = (id: string): Picture | null => (faceVideos ? (faceVideos.get(id) ?? null) : allVideo);
 
   const setSurfaces = (list: Surface[]) => {
     if (destroyed) return;
@@ -199,7 +200,7 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, options: Rendere
     order = r.order;
   };
 
-  const warnedVideos = new WeakSet<HTMLVideoElement>();
+  const warnedVideos = new WeakSet<Picture>();
 
   const draw = () => {
     if (destroyed) return;
@@ -213,14 +214,21 @@ export function createWebGL2Renderer(canvas: HTMLCanvasElement, options: Rendere
       if (!used.includes(v)) {
         gl.deleteTexture(t);
         textures.delete(v);
+        uploaded.delete(v);
       }
     }
-    const ready = new Set<HTMLVideoElement>();
+    const ready = new Set<Picture>();
     for (const v of used) {
-      if (!isVideoReady(v)) continue;
+      if (!isPictureReady(v)) continue;
+      const version = isCanvas(v) ? drawnVersion(v) : null;
+      if (version !== null && uploaded.get(v) === version) {
+        ready.add(v); // nothing new was drawn since the last upload
+        continue;
+      }
       try {
         gl.bindTexture(gl.TEXTURE_2D, textureFor(v));
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); // once per frame per distinct video
+        if (version !== null) uploaded.set(v, version);
         ready.add(v);
       } catch (e) {
         // One bad source (for example a tainted video) must not blank the faces on healthy sources.

@@ -6,6 +6,7 @@ import { createLevelThrottle, scaleBySensitivity } from '../audio/reactor-logic'
 import { loadAudioSettings, masked, parseAudioSettings, saveAudioSettings, type AudioSettings } from '../audio/settings';
 import { createLevelTracker } from '../audio/tracker';
 import type { LookPool } from '../generator/pool';
+import type { RoomHost } from '../room/host';
 import { getBrowserStore } from '../setups/browser-store';
 
 export type AudioStatus = 'off' | 'starting' | 'listening' | 'denied' | 'no-mic' | 'unsupported';
@@ -21,6 +22,8 @@ interface Args {
   channelRef: MutableRefObject<BroadcastChannel | null>;
   /** The Editor's own looks: a channel never delivers to its sender, so every look is fed directly. */
   poolRef: MutableRefObject<LookPool | null>;
+  /** The Editor's own room picture, for the same reason. */
+  roomHostRef: MutableRefObject<RoomHost | null>;
   /** A beat while listening with "Big beat starts a new look" ticked (each look applies its own throttle). */
   onBeat: (now: number) => void;
 }
@@ -31,7 +34,7 @@ interface Args {
  * callback reads lives in refs, never in React state. No unit tests for this file (DOM / React, Node test
  * env); the pure decisions it uses are tested in audio/reactor-logic.test.ts.
  */
-export function useAudioReactor({ channelRef, poolRef, onBeat }: Args) {
+export function useAudioReactor({ channelRef, poolRef, roomHostRef, onBeat }: Args) {
   const [store] = useState(() => getBrowserStore());
   const [settings, setSettingsState] = useState<AudioSettings>(() => loadAudioSettings(store));
   const [status, setStatus] = useState<AudioStatus>('off');
@@ -55,8 +58,9 @@ export function useAudioReactor({ channelRef, poolRef, onBeat }: Args) {
     (bass: number, treble: number, vol: number) => {
       channelRef.current?.postMessage({ type: 'audio', bass, treble, vol });
       poolRef.current?.setAudio({ bass, treble, vol });
+      roomHostRef.current?.hear({ bass, treble, vol });
     },
-    [channelRef, poolRef],
+    [channelRef, poolRef, roomHostRef],
   );
   const postZeros = useCallback(() => sendLevels(0, 0, 0), [sendLevels]);
 

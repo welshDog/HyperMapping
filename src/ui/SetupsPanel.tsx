@@ -13,14 +13,16 @@ import {
   type KeyValueStore,
   type Setup,
 } from '../setups/setups';
+import type { RoomSettings } from '../room/settings';
 import type { Surface } from '../surfaces/types';
 
 interface Props {
   /** Browser storage, or null when it is blocked (private window). */
   store: KeyValueStore | null;
   getSurfaces: () => Surface[];
+  getRoom: () => RoomSettings;
   hasVideo: boolean;
-  onLoad: (list: Surface[]) => void;
+  onLoad: (list: Surface[], room?: RoomSettings) => void;
   onStartFresh: () => void;
   onClose: () => void;
 }
@@ -41,7 +43,7 @@ interface Status {
 }
 
 /** Save, load, delete, export and import face layouts. A modal panel over the Editor. */
-export function SetupsPanel({ store, getSurfaces, hasVideo, onLoad, onStartFresh, onClose }: Props) {
+export function SetupsPanel({ store, getSurfaces, getRoom, hasVideo, onLoad, onStartFresh, onClose }: Props) {
   const [setups, setSetups] = useState<Setup[]>(() => (store ? listSetups(store) : []));
   const [name, setName] = useState('');
   const [status, setStatusRaw] = useState<Status | null>(
@@ -78,7 +80,7 @@ export function SetupsPanel({ store, getSurfaces, hasVideo, onLoad, onStartFresh
 
   const save = () => {
     if (!store) return;
-    const result = saveSetup(store, name, getSurfaces(), Date.now());
+    const result = saveSetup(store, name, getSurfaces(), Date.now(), getRoom());
     if (!result.ok) {
       fail(SAVE_ERRORS[result.reason]);
       return;
@@ -88,7 +90,7 @@ export function SetupsPanel({ store, getSurfaces, hasVideo, onLoad, onStartFresh
   };
 
   const load = (setup: Setup) => {
-    onLoad(setup.surfaces);
+    onLoad(setup.surfaces, setup.room);
     setName(setup.name);
     ok(`Loaded "${setup.name}".${hasVideo ? '' : ' Load your video to see it on the faces.'}`);
   };
@@ -109,7 +111,7 @@ export function SetupsPanel({ store, getSurfaces, hasVideo, onLoad, onStartFresh
     const label = normalizeName(name) ?? 'layout';
     const file = fileNameFor(label);
     try {
-      downloadText(file, setupToFile({ name: label, savedAt: Date.now(), surfaces: getSurfaces() }));
+      downloadText(file, setupToFile({ name: label, savedAt: Date.now(), surfaces: getSurfaces(), room: getRoom() }));
       ok(`Exported ${file}.`);
     } catch {
       fail('Could not export the file.');
@@ -130,7 +132,7 @@ export function SetupsPanel({ store, getSurfaces, hasVideo, onLoad, onStartFresh
         fail(NOT_A_SETUP);
         return;
       }
-      onLoad(setup.surfaces);
+      onLoad(setup.surfaces, setup.room);
       setName(setup.name);
       ok(`Imported "${setup.name}".${hasVideo ? '' : ' Load your video to see it on the faces.'}${store ? ' Press Save to keep it in this browser.' : ''}`);
     } catch {

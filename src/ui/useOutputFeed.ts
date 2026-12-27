@@ -7,6 +7,11 @@ import { sameSettings, settingsFromState, stateFromSettings } from '../generator
 import type { GeneratorState } from '../generator/shuffle';
 import { CHANNEL, parseMsg } from '../output/protocol';
 import type { Renderer } from '../renderer';
+import type { Picture } from '../renderer/live-canvas';
+import { roomFaces, surfacesForRenderer } from '../room/atlas';
+import { createRoomHost } from '../room/host';
+import { DEFAULT_ROOM, type RoomSettings } from '../room/settings';
+import { CLOSED, type RoomShow } from '../room/show';
 import { createPatternSource, type PatternSource } from '../sources/pattern';
 import { resolveFaceSources, visibleLookOwners } from '../sources/resolve';
 import { createVideoFromBlob, type VideoHandle } from '../sources/video';
@@ -17,7 +22,8 @@ import type { Surface } from '../surfaces/types';
  * Connects a renderer to the editor over the channel, exactly like the Output window always did:
  * says `hello`, applies the face lists it receives and plays the video it receives. If `onSurfaces`
  * is given it is called INSTEAD of `renderer.setSurfaces` (the simulator uses this to ignore the
- * app's faces while it shows its own layout).
+ * app's faces while it shows its own layout). The faces it gets are ready to draw (room faces point at
+ * their window in the room picture); `fromApp` is true only when the Editor has just sent a face list.
  *
  * Each face picks its own source (video, test pattern or a random-visuals look). The hook keeps the
  * latest faces and `looks` states, owns the look pool, the pattern and the video, and re-resolves what
@@ -27,7 +33,9 @@ import type { Surface } from '../surfaces/types';
  * `setUniformSource(true)` makes every face show the same fallback picture (video, else pattern) and
  * ignore looks: the simulator uses it while it shows its own layout, whose ids collide with the app's.
  */
-export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces: Surface[]) => void) {
+export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces: Surface[], fromApp: boolean) => void) {
+  /** The box and viewing spot the Editor last sent. */
+  const roomRef = useRef<RoomSettings | null>(null);
   const handleRef = useRef<VideoHandle | null>(null);
   const patternRef = useRef<PatternSource | null>(null);
   const poolRef = useRef<LookPool | null>(null);
@@ -58,6 +66,10 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
     let latest = 0; // guards against out-of-order async video loads
     let force = false; // the Editor's Test pattern button
     let surfaces: Surface[] = [];
+    let drawn: Surface[] = surfaces; // `surfaces` as the renderer must draw them
+    let show: RoomShow = CLOSED; // what the Editor says the box is doing
+    let shownRooms = ''; // which faces were pointed at the room picture
+    const room = createRoomHost(() => apply());
     let looks: LookStates = Object.create(null);
     const pattern = createPatternSource(); // null when the browser cannot make it
     patternRef.current = pattern;
@@ -82,6 +94,19 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
       return video ? video.video : (pattern?.video ?? null);
     };
 
+    const emit = (fromApp: boolean) => {
+      if (onSurfacesRef.current) onSurfacesRef.current(drawn, fromApp);
+      else renderer.setSurfaces(drawn);
+    };
+    /** Take the faces to draw; when which of them show the room changed, their slices must follow at once. */
+    const setDrawn = (list: Surface[]) => {
+      drawn = list;
+      const key = list === surfaces ? '' : list.filter((f, i) => f !== surfaces[i]).map((f) => f.id).join();
+      if (key === shownRooms) return;
+      shownRooms = key;
+      emit(false);
+    };
+
     /** Work out what every face shows and hand the renderer the matching videos. */
     const apply = () => {
       if (uniformRef.current) {
@@ -89,6 +114,8 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         sent.clear();
         fallback.clear();
         pool.setActive(new Set());
+        room.update([], roomRef.current ?? DEFAULT_ROOM, show);
+        setDrawn(surfaces);
         renderer.setVideo(uniformVideo());
         return;
       }
@@ -111,17 +138,19 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         }
       }
       const video = handleRef.current;
+      room.update(force && pattern ? [] : roomFaces(surfaces), roomRef.current ?? DEFAULT_ROOM, show);
       const resolved = resolveFaceSources(surfaces, {
         patternForce: force,
         hasVideo: video !== null,
         patternAvailable: pattern !== null,
         generatorAvailable: (owner) => pool.hasSource(owner),
+        roomAvailable: room.canvas() !== null,
       });
       const visible = visibleLookOwners(resolved);
       lookSize = chooseLookSize(lookSize, visible.size);
       pool.setSize(lookSize.w, lookSize.h); // before setActive: a look switched on draws its first frame at the final size
       pool.setActive(visible);
-      const videos = new Map<string, HTMLVideoElement | null>();
+      const videos = new Map<string, Picture | null>();
       for (const [id, ref] of resolved) {
         videos.set(
           id,
@@ -131,9 +160,12 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
               ? (pattern?.video ?? null)
               : ref.kind === 'look'
                 ? pool.video(ref.owner)
-                : null,
+                : ref.kind === 'room'
+                  ? room.canvas()
+                  : null,
         );
       }
+      setDrawn(surfacesForRenderer(surfaces, resolved));
       renderer.setFaceVideos(videos);
     };
     applyRef.current = apply;
@@ -143,8 +175,6 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
       const msg = parseMsg(ev.data);
       if (!msg) return;
       if (msg.type === 'surfaces') {
-        if (onSurfacesRef.current) onSurfacesRef.current(msg.surfaces);
-        else renderer.setSurfaces(msg.surfaces);
         // A sharer took over a look (its owner deleted or switched away): keep that look's generator
         // source, and its running state until the Editor's `looks` message names the new owner.
         // Only when the owners change (a hand-over always changes them), like the pool sync in `apply`.
@@ -157,6 +187,11 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         }
         surfaces = msg.surfaces;
         apply();
+        emit(true); // same task as `apply`, so no frame is drawn in between
+      } else if (msg.type === 'room') {
+        roomRef.current = msg.settings;
+        show = msg.show;
+        apply();
       } else if (msg.type === 'pattern') {
         force = msg.on;
         apply();
@@ -165,6 +200,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
         apply();
       } else if (msg.type === 'audio') {
         pool.setAudio({ bass: msg.bass, treble: msg.treble, vol: msg.vol });
+        room.hear({ bass: msg.bass, treble: msg.treble, vol: msg.vol });
       } else if (msg.type === 'video') {
         const mine = ++latest;
         try {
@@ -197,6 +233,7 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
       applyRef.current = null;
       handleRef.current?.dispose();
       handleRef.current = null;
+      room.dispose();
       pool.dispose();
       poolRef.current = null;
       pattern?.dispose();
@@ -212,5 +249,5 @@ export function useOutputFeed(renderer: Renderer | null, onSurfaces?: (surfaces:
     applyRef.current?.();
   }, []);
 
-  return { resumeVideo, setUniformSource };
+  return { resumeVideo, setUniformSource, roomRef };
 }

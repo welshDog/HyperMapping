@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { surfaceColor } from '../surfaces/model';
-import { canStartLook, MAX_LOOKS } from '../surfaces/sources';
-import { FACE_SHAPES, MAX_SURFACES, type FaceShape, type FaceSource, type Surface } from '../surfaces/types';
+import { canStartLook, canStartRoom, MAX_LOOKS } from '../surfaces/sources';
+import { FACE_SHAPES, MAX_ROOM_FACES, MAX_SURFACES, type FaceShape, type FaceSource, type Surface } from '../surfaces/types';
 
 interface Props {
   surfaces: Surface[];
@@ -28,7 +28,9 @@ const SOURCE_BUTTONS: { source: FaceSource; label: string }[] = [
   { source: 'video', label: 'Video' },
   { source: 'pattern', label: 'Test pattern' },
   { source: 'look', label: 'Visual look' },
+  { source: 'room', label: 'Room' },
 ];
+const ROOM_CAP_TITLE = `At most ${MAX_ROOM_FACES} faces can show the room.`;
 const CAP_TITLE = `At most ${MAX_LOOKS} different looks can run at once: switch a face away from its own look first, or share one.`;
 
 /** One tab per face (in that face's colour), plus add (pick a shape), delete, and the selected face's shape and source. */
@@ -110,13 +112,14 @@ export function SurfaceBar({
       <div className="flex w-full flex-wrap items-center gap-2">
         <span className="text-xs text-zinc-400">Source</span>
         {SOURCE_BUTTONS.map(({ source, label }) => {
-          const blocked = source === 'look' && selectedSource !== 'look' && capFull;
+          const roomFull = source === 'room' && selectedSource !== 'room' && !canStartRoom(surfaces);
+          const blocked = roomFull || (source === 'look' && selectedSource !== 'look' && capFull);
           return (
             <button
               key={`source-${source}`}
               aria-pressed={source === selectedSource}
               disabled={blocked}
-              title={blocked ? CAP_TITLE : undefined}
+              title={blocked ? (roomFull ? ROOM_CAP_TITLE : CAP_TITLE) : undefined}
               className={`min-h-11 rounded-lg px-4 text-xs disabled:opacity-40 ${source === selectedSource ? 'bg-cyan-500 font-medium text-black' : 'bg-zinc-800 text-white'}`}
               onClick={() => onSetSource(source)}
             >

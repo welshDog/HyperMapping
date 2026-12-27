@@ -1,5 +1,6 @@
 import { defaultSlices } from '../surfaces/model';
-import { MAX_SURFACES, type Surface } from '../surfaces/types';
+import { MAX_SURFACES, type RoomFace, type Surface } from '../surfaces/types';
+import type { RoomSettings } from '../room/settings';
 import { isValidQuad } from '../warp/quad';
 import type { Corners, Vec2 } from '../warp/types';
 import { boxFaces, type Box, type FaceId } from './box';
@@ -71,6 +72,8 @@ export type SkipReason = 'facing-away' | 'behind-projector' | 'off-image' | 'deg
 export interface SolvedFace {
   face: FaceId;
   corners: Corners;
+  /** Which of the side's own corners (in `boxFaces` order) the tl pin landed on. */
+  turn: RoomFace['turn'];
   /** Mean of the projected corners; the facing test uses the 3D face centre. */
   centroidX: number;
   partlyOutside: boolean;
@@ -121,6 +124,7 @@ export function solveFaces(box: Box, projector: Projector): SolveResult {
     result.faces.push({
       face: face.id,
       corners,
+      turn: pts.indexOf(corners.tl) as RoomFace['turn'],
       centroidX: pts.reduce((a, p) => a + p[0], 0) / 4,
       partlyOutside: pts.some(([u, v]) => u < 0 || u > 1 || v < 0 || v > 1),
     });
@@ -128,9 +132,25 @@ export function solveFaces(box: Box, projector: Projector): SolveResult {
   return result;
 }
 
-/** App faces from a solve: left to right, ids s1..sn, equal slices so the video runs across the box. */
-export function toSurfaces(result: SolveResult): Surface[] {
+/** App faces from a solve: left to right, ids s1..sn, equal slices so the video runs across the box. `room`: every face is a window into the room. */
+export function toSurfaces(result: SolveResult, room = false): Surface[] {
   const sorted = [...result.faces].sort((a, b) => a.centroidX - b.centroidX).slice(0, MAX_SURFACES);
   const slices = defaultSlices(sorted.length);
-  return sorted.map((f, i) => ({ id: `s${i + 1}`, corners: f.corners, srcRect: slices[i] }));
+  return sorted.map((f, i) => {
+    const s: Surface = { id: `s${i + 1}`, corners: f.corners, srcRect: slices[i] };
+    if (room && f.face !== 'bottom') {
+      s.source = 'room';
+      s.room = { side: f.face, turn: f.turn };
+    }
+    return s;
+  });
+}
+
+/** The room settings that match the simulator, with people standing where the projector is. */
+export function roomFromSim(box: Box, p: Projector): RoomSettings {
+  const sideDeg = ((((p.azimuthDeg - box.yawDeg + 180) % 360) + 360) % 360) - 180;
+  return {
+    box: { width: box.width, height: box.height, depth: box.depth },
+    viewer: { distance: p.distance, sideDeg, eyeHeight: p.height },
+  };
 }

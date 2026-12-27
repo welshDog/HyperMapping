@@ -2,12 +2,21 @@ import type { Vec2 } from '../warp/types';
 import { isValidSurfaces } from './model';
 import { parseLookSettings } from '../generator/settings';
 import { normalizeSources } from './sources';
-import { FACE_SHAPES, FACE_SOURCES, MAX_SURFACES, type FaceShape, type FaceSource, type Surface } from './types';
+import { FACE_SHAPES, FACE_SOURCES, MAX_SURFACES, ROOM_SIDES, type FaceShape, type FaceSource, type RoomFace, type RoomSide, type Surface } from './types';
 
 const isVec2 = (v: unknown): v is Vec2 =>
   Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
 const isNum = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/** Null for anything that is not a side of the box; `normalizeSources` then turns the face into a Video face. */
+function parseRoomFace(raw: unknown): RoomFace | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { side, turn } = raw as Record<string, unknown>;
+  if (!ROOM_SIDES.includes(side as RoomSide)) return null;
+  if (turn !== 0 && turn !== 1 && turn !== 2 && turn !== 3) return null;
+  return { side: side as RoomSide, turn };
+}
 
 /** Rebuild one face from validated parts only; anything unexpected rejects the whole list. */
 function parseSurface(raw: unknown): Surface | null {
@@ -32,6 +41,8 @@ function parseSurface(raw: unknown): Surface | null {
   if (s.source !== undefined && s.source !== 'video') face.source = s.source as FaceSource;
   if (look) face.look = look;
   if (typeof s.lookOf === 'string') face.lookOf = s.lookOf;
+  const room = parseRoomFace(s.room);
+  if (room) face.room = room;
   return face;
 }
 

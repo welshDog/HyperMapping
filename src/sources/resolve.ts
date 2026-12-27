@@ -2,7 +2,7 @@ import { ownerOf } from '../surfaces/sources';
 import { sourceOf, type Surface } from '../surfaces/types';
 
 /** What one face actually shows right now. */
-export type FaceSourceRef = { kind: 'video' } | { kind: 'pattern' } | { kind: 'look'; owner: string } | { kind: 'none' };
+export type FaceSourceRef = { kind: 'video' } | { kind: 'pattern' } | { kind: 'look'; owner: string } | { kind: 'room' } | { kind: 'none' };
 
 export interface ResolveContext {
   /** The test pattern is forced on every face. */
@@ -11,10 +11,13 @@ export interface ResolveContext {
   patternAvailable: boolean;
   /** Whether generators work: one answer for all looks, or a per-owner check (owner face id). */
   generatorAvailable: boolean | ((owner: string) => boolean);
+  /** The room picture is up and running (missing: it is not). */
+  roomAvailable?: boolean;
 }
 
 const VIDEO: FaceSourceRef = { kind: 'video' };
 const PATTERN: FaceSourceRef = { kind: 'pattern' };
+const ROOM: FaceSourceRef = { kind: 'room' };
 const NONE: FaceSourceRef = { kind: 'none' };
 
 const videoFirst = (c: ResolveContext): FaceSourceRef => (c.hasVideo ? VIDEO : c.patternAvailable ? PATTERN : NONE);
@@ -40,6 +43,9 @@ export function resolveFaceSources(list: Surface[], ctx: ResolveContext): Map<st
         out.set(face.id, owner && alive ? { kind: 'look', owner: owner.id } : videoFirst(ctx));
         break;
       }
+      case 'room':
+        out.set(face.id, ctx.roomAvailable ? ROOM : videoFirst(ctx));
+        break;
       default:
         out.set(face.id, videoFirst(ctx));
     }

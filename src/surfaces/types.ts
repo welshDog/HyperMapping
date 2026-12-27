@@ -27,10 +27,24 @@ export interface Surface {
   look?: LookSettings;
   /** Id of the face whose look this face shares instead of owning one. */
   lookOf?: string;
+  /** Which side of the box this face is (only when `source` is 'room'). */
+  room?: RoomFace;
 }
 
-export type FaceSource = 'video' | 'pattern' | 'look';
-export const FACE_SOURCES: readonly FaceSource[] = ['video', 'pattern', 'look'];
+export type RoomSide = 'front' | 'right' | 'left' | 'top' | 'back';
+export const ROOM_SIDES: readonly RoomSide[] = ['front', 'right', 'left', 'top', 'back'];
+
+/** One side of the box as a window into the room; `turn` = corners round from the side's own top-left to the tl pin. */
+export interface RoomFace {
+  side: RoomSide;
+  turn: 0 | 1 | 2 | 3;
+}
+
+/** The room canvas has four windows (nobody can see more than three sides of a box at once). */
+export const MAX_ROOM_FACES = 4;
+
+export type FaceSource = 'video' | 'pattern' | 'look' | 'room';
+export const FACE_SOURCES: readonly FaceSource[] = ['video', 'pattern', 'look', 'room'];
 
 export const sourceOf = (s: Surface): FaceSource => s.source ?? 'video';
 
