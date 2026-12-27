@@ -1,6 +1,6 @@
 # The box opens up: as built (2026-12-27)
 
-Design: `2026-12-27-box-opens-up-design.md`. Branch: `feat/box-opens-up`.
+Design: `2026-12-27-box-opens-up-design.md`. Plan: `../plans/2026-12-27-hypermapping-box-opens-up.md`. Merged to main in PR #2 (2026-12-27).
 
 ## What was built
 

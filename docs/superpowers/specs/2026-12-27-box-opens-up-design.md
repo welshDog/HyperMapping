@@ -1,6 +1,6 @@
 # The box opens up: design
 
-**Status:** approved by Lyndz 2026-12-27, including the speed-test change (canvas handed straight to the renderers).
+**Status:** built and merged (PR #2, 2026-12-27). See `2026-12-27-box-opens-up-as-built.md` for what was built and what differs. Approved by Lyndz the same day, including the speed-test change (canvas handed straight to the renderers).
 
 Who decided what: **[Lyndz]** = Lyndz said it. **[Call]** = Claude's choice, open to change.
 
